@@ -1,0 +1,363 @@
+/**
+ * The stage engine. Loads a song, plays it (tab synth, original recording, or "wait for me"),
+ * and keeps one smooth clock that the picture and the scoring both read.
+ */
+import type * as AT from '@coderline/alphatab';
+import { assignFingers, assignFrets } from './music.ts';
+import { click, pluck, strum } from './audio.ts';
+import type { Group } from './judge.ts';
+import type { Song } from './songs.ts';
+
+declare global { interface Window { alphaTab: typeof AT } }
+
+export const ENGINE = `${import.meta.env?.BASE_URL ?? './'}engine/`;
+let engine: Promise<void> | null = null;
+export const loadEngine = () => (engine ??= new Promise<void>((ok, no) => {
+  const s = document.createElement('script');
+  s.src = ENGINE + 'alphaTab.min.js';
+  s.onload = () => ok();
+  s.onerror = () => { engine = null; no(new Error('The tab engine didn’t load. Reload the page.')); };
+  document.head.append(s);
+}));
+
+/** Reads a Guitar Pro or MusicXML file, or says plainly that it can't. */
+export async function readScore(data: ArrayBuffer): Promise<AT.model.Score> {
+  await loadEngine();
+  try { return window.alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(data), new window.alphaTab.Settings()); }
+  catch { throw new Error('That file couldn’t be read. Guitar Pro (.gp, .gpx, .gp3–5) and MusicXML files work.'); }
+}
+
+export type Bar = { start: number; end: number; startTick: number; endTick: number };
+export type TrackInfo = { index: number; name: string };
+type Mode = 'synth' | 'audio' | 'wait';
+
+export class Player {
+  groups: Group[] = [];
+  bars: Bar[] = [];
+  tracks: TrackInfo[] = [];
+  track = 0;
+  tuning: number[] = [64, 59, 55, 50, 45, 40];
+  duration = 0;
+  beatSeconds = 0.5;
+  /** Seconds at normal speed */
+  time = 0;
+  speed = 1;
+  playing = false;
+  loop: [number, number] | null = null;
+  waiting = false;
+  /** Wait mode: the group we're stopped at */
+  cursor = 0;
+  metronome = false;
+  countIn = true;
+  counting = false;
+  ready = false;
+  hasAudio = false;
+  useAudio = false;
+
+  onChange = () => {};
+  onEnd = () => {};
+  onLoop = () => {};
+  onError = (_: string) => {};
+
+  private api: AT.AlphaTabApi | null = null;
+  private el: HTMLAudioElement | null = null;
+  private url = '';
+  private raf = 0;
+  private last = 0;
+  private sync = { t: 0, at: 0 };
+  private guideVolume = 1;
+  private dead = false;
+  private countTimer: ReturnType<typeof setTimeout>[] = [];
+  private offset = 0;
+  private lastBeat = -1;
+
+  get mode(): Mode { return this.waiting ? 'wait' : this.useAudio ? 'audio' : 'synth'; }
+
+  async load(song: Song, host: HTMLElement) {
+    await loadEngine();
+    if (this.dead) return;
+    const at = window.alphaTab;
+    const api = (this.api = new at.AlphaTabApi(host, {
+      core: { fontDirectory: ENGINE + 'font/', engine: 'svg', enableLazyLoading: true, includeNoteBounds: false, logLevel: at.LogLevel.Error },
+      display: {
+        layoutMode: at.LayoutMode.Page, scale: 1.15, barsPerRow: -1,
+        resources: {
+          mainGlyphColor: '#eef7ec', secondaryGlyphColor: 'rgba(238,247,236,.45)', staffLineColor: 'rgba(238,247,236,.28)',
+          barSeparatorColor: 'rgba(238,247,236,.4)', barNumberColor: '#ffb930', scoreInfoColor: '#eef7ec',
+        },
+      },
+      notation: { elements: { scoreTitle: false, scoreSubTitle: false, scoreArtist: false, scoreAlbum: false, scoreWords: false, scoreMusic: false, scoreWordsAndMusic: false, scoreCopyright: false, trackNames: false, guitarTuning: false } },
+      player: {
+        playerMode: at.PlayerMode.EnabledSynthesizer, soundFont: ENGINE + 'soundfont/sonivox.sf3', enableCursor: true, enableUserInteraction: true,
+        scrollElement: host.parentElement!, scrollOffsetY: -40,
+      },
+    } as unknown as AT.json.SettingsJson));
+
+    if (song.audio) {
+      this.hasAudio = this.useAudio = true;
+      this.offset = song.offset ?? 0;
+      this.url = URL.createObjectURL(song.audio);
+      this.el = new Audio(this.url);
+      this.el.preservesPitch = true;
+      this.el.addEventListener('ended', () => this.finish());
+    }
+
+    api.playerReady.on(() => { this.ready = true; api.metronomeVolume = this.metronome ? 1 : 0; api.countInVolume = this.countIn ? 1 : 0; this.applyGuide(); this.onChange(); });
+    api.playerPositionChanged.on((e) => {
+      if (!api.tickCache || !this.bars.length) return; // fires once before any song is loaded
+      if (this.mode !== 'synth') { if (e.isSeek && !this.selfSeek) this.jump(this.toTime(e.currentTick)); return; }
+      const t = this.toTime(e.currentTick);
+      if (this.playing && t < this.sync.t - 0.3 && this.loop) { this.time = t; this.onLoop(); }
+      this.sync = { t, at: performance.now() };
+      this.counting = false;
+      if (!this.playing) this.time = t;
+    });
+    api.playerStateChanged.on((e) => {
+      if (this.mode !== 'synth') return;
+      const on = e.state === at.synth.PlayerState.Playing;
+      if (on !== this.playing) { this.playing = on; this.onChange(); }
+    });
+    api.playerFinished.on(() => { if (this.mode === 'synth' && !this.loop) this.finish(); });
+
+    const loaded = new Promise<void>((ok, no) => {
+      api.midiLoad.on(() => { this.read(); ok(); });
+      api.error.on((e) => no(e));
+    });
+    api.scoreLoaded.on((s) => {
+      this.tracks = s.tracks.map((t, index) => ({ index, name: t.name || `Track ${index + 1}` })).filter((_, i) => !s.tracks[i].staves[0]?.isPercussion);
+    });
+    if (song.file) {
+      const score = await readScore(song.file);
+      // Start on a six-string guitar part when there is one.
+      const guitar = score.tracks.findIndex((t) => t.staves[0]?.tuning.length === 6 && t.playbackInfo.program >= 24 && t.playbackInfo.program <= 31);
+      this.track = Math.max(0, guitar >= 0 ? guitar : score.tracks.findIndex((t) => !t.staves[0]?.isPercussion));
+      for (const t of score.tracks) for (const st of t.staves) if (st.isStringed) { st.showTablature = true; st.showStandardNotation = false; }
+      api.renderScore(score, [this.track]);
+    } else api.tex(song.tex!);
+    await loaded;
+    if (this.dead) return;
+    this.last = performance.now();
+    const loop = () => { this.step(); this.raf = requestAnimationFrame(loop); };
+    loop();
+    this.onChange();
+  }
+
+  setTrack(index: number) {
+    const s = this.api?.score;
+    if (!s) return;
+    this.pause();
+    this.track = index;
+    this.api!.renderTracks([s.tracks[index]]);
+    this.read();
+    this.applyGuide();
+    this.seek(0);
+    this.onChange();
+  }
+
+  private toTime = (tick: number) => this.api!.tickCache!.tickToTime(tick) / 1000;
+
+  /** Walk the score in playing order (repeats included) and list what to pick, and when. */
+  private read() {
+    const api = this.api!, score = api.score!, cache = api.tickCache!;
+    const staff = score.tracks[this.track].staves[0];
+    if (staff.isStringed && staff.tuning.length) this.tuning = [...staff.tuning];
+    const strings = this.tuning.length;
+    this.bars = []; this.groups = [];
+    let chord = '';
+    cache.masterBars.forEach((mb, b) => {
+      this.bars.push({ start: this.toTime(mb.start), end: this.toTime(mb.end), startTick: mb.start, endTick: mb.end });
+      for (const voice of staff.bars[mb.masterBar.index]?.voices ?? []) for (const beat of voice.beats) {
+        const tick = mb.start + beat.playbackStart;
+        const notes = beat.notes.filter((n) => !n.isTieDestination && !n.isDead);
+        const t = this.toTime(tick), dur = this.toTime(tick + beat.playbackDuration) - t;
+        const mark = beat.chord?.name && beat.chord.name !== chord ? (chord = beat.chord.name) : undefined;
+        const before = this.groups.at(-1);
+        for (const n of beat.notes) if (n.isTieDestination && before) before.dur = Math.max(before.dur, t + dur - before.t);
+        if (!notes.length) continue;
+        const list = staff.isStringed
+          ? notes.map((n) => ({ string: strings - n.string + 1, fret: n.fret, midi: n.realValue, finger: 0 }))
+          : assignFrets(notes.map((n) => ({ start: 0, dur: 1, midi: n.realValue }))).map((n) => ({ string: n.string, fret: n.fret, midi: n.midi, finger: 0 }));
+        const same = this.groups.find((g) => g.tick === tick);
+        if (same) same.notes.push(...list.filter((n) => !same.notes.some((x) => x.string === n.string)));
+        else this.groups.push({ i: 0, t, dur, tick, bar: b, notes: list, chord: mark });
+      }
+    });
+    this.groups.sort((a, b) => a.tick - b.tick);
+    const fingers = assignFingers(this.groups.map((g) => g.notes));
+    this.groups.forEach((g, i) => { g.i = i; g.notes.forEach((n, k) => { n.finger = fingers[i][k]; }); });
+    this.duration = this.bars.at(-1)?.end ?? 0;
+    this.beatSeconds = 60 / (score.tempo || 100);
+  }
+
+  // ------------------------------------------------------------- the clock
+
+  private step() {
+    const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    if (!this.playing || this.counting) return;
+    const end = this.loop ? this.bars[this.loop[1]].end : this.duration;
+    if (this.mode === 'synth') {
+      const since = (now - this.sync.at) / 1000;
+      if (since > 0.4) return; // count-in or stalled: hold still
+      const target = this.sync.t + since * this.speed, gap = target - this.time;
+      this.time = Math.abs(gap) > 0.2 ? target : this.time + dt * this.speed + gap * 0.12;
+      return;
+    }
+    if (this.mode === 'audio') {
+      const target = this.el!.currentTime - this.offset, gap = target - this.time;
+      this.time = Math.abs(gap) > 0.15 ? target : this.time + dt * this.speed + gap * 0.08;
+      const beat = Math.floor(this.time / this.beatSeconds);
+      if (beat !== this.lastBeat) { this.lastBeat = beat; if (this.metronome && beat >= 0) click(beat % 4 === 0); }
+      this.follow();
+      if (this.loop && this.time >= end) { this.jump(this.bars[this.loop[0]].start); this.onLoop(); }
+      else if (this.time >= end) this.finish();
+      return;
+    }
+    // Wait mode: glide to the next note, then hold.
+    const g = this.groups[this.cursor];
+    const stop = g && g.t < end ? g.t : end;
+    this.time = Math.min(stop, this.time + dt * this.speed);
+    if (this.time >= end) {
+      if (this.loop) { this.jump(this.bars[this.loop[0]].start); this.onLoop(); } else this.finish();
+    }
+  }
+
+  private selfSeek = false;
+  private lastFollow = -1;
+  /** Keep the cursor on the written tab in step when the tab synth isn't the one playing. */
+  private follow() {
+    const g = this.groups.findLastIndex((x) => x.t <= this.time + 0.02);
+    if (g < 0 || g === this.lastFollow || !this.ready) return;
+    this.lastFollow = g;
+    this.selfSeek = true;
+    this.api!.tickPosition = this.groups[g].tick;
+    setTimeout(() => { this.selfSeek = false; }, 0);
+  }
+
+  /** Wait mode: you played it, move on. */
+  advance(sound: boolean) {
+    const g = this.groups[this.cursor];
+    if (!g) return;
+    if (sound) this.sound(g);
+    this.time = g.t;
+    this.cursor++;
+    this.follow();
+  }
+  sound(g: Group) { if (g.notes.length > 1) strum(g.notes.map((n) => n.midi), 0.25); else pluck(g.notes[0].midi, { gain: 0.5 }); }
+  /** True when wait mode has arrived at a note and is holding there. */
+  get holding() { const g = this.groups[this.cursor]; return this.waiting && this.playing && !!g && this.time >= g.t - 0.001; }
+
+  // ------------------------------------------------------------- controls
+
+  play() {
+    if (this.playing || !this.groups.length) return;
+    if (this.time >= this.duration - 0.05) this.seek(this.loop ? this.bars[this.loop[0]].start : 0);
+    if (this.mode === 'synth') {
+      if (!this.ready) return;
+      this.sync = { t: this.time, at: -1e9 };
+      this.counting = this.countIn;
+      this.api!.play();
+      return;
+    }
+    this.playing = true;
+    if (this.mode === 'audio') {
+      this.lastBeat = Math.floor(this.time / this.beatSeconds);
+      const go = () => {
+        this.counting = false;
+        this.el!.playbackRate = this.speed;
+        this.el!.currentTime = Math.max(0, this.time + this.offset);
+        this.el!.play().catch(() => { this.playing = false; this.onError('The recording didn’t start. Press play again.'); this.onChange(); });
+      };
+      if (this.countIn) {
+        this.counting = true;
+        const gap = (this.beatSeconds / this.speed) * 1000;
+        this.countTimer = [0, 1, 2, 3].map((i) => setTimeout(() => click(i === 0), i * gap));
+        this.countTimer.push(setTimeout(go, 4 * gap));
+      } else go();
+    } else this.cursor = Math.max(0, this.groups.findIndex((g) => g.t >= this.time - 0.01));
+    this.onChange();
+  }
+
+  pause() {
+    this.countTimer.forEach(clearTimeout);
+    this.countTimer = [];
+    this.counting = false;
+    if (this.mode === 'synth') this.api?.pause();
+    else { this.el?.pause(); this.playing = false; }
+    this.onChange();
+  }
+  toggle() { if (this.playing || this.counting) this.pause(); else this.play(); }
+
+  private jump(t: number) {
+    this.time = t;
+    this.cursor = Math.max(0, this.groups.findIndex((g) => g.t >= t - 0.01));
+    this.lastFollow = -1;
+    if (this.mode === 'audio' && this.el) this.el.currentTime = Math.max(0, t + this.offset);
+  }
+  seek(t: number) {
+    t = Math.max(0, Math.min(this.duration, t));
+    this.jump(t);
+    this.sync = { t, at: performance.now() };
+    if (this.ready) {
+      this.selfSeek = true;
+      this.api!.tickPosition = Math.round(this.api!.tickCache!.timeToTick(t * 1000));
+      setTimeout(() => { this.selfSeek = false; }, 0);
+    }
+    this.onChange();
+  }
+
+  setSpeed(s: number) {
+    this.speed = Math.max(0.25, Math.min(1.5, Math.round(s * 100) / 100));
+    if (this.api) this.api.playbackSpeed = this.speed;
+    if (this.el) this.el.playbackRate = this.speed;
+    this.onChange();
+  }
+
+  /** Bars, both ends included. */
+  setLoop(range: [number, number] | null) {
+    this.loop = range;
+    const api = this.api;
+    if (api) {
+      api.playbackRange = range ? Object.assign(new window.alphaTab.synth.PlaybackRange(), { startTick: this.bars[range[0]].startTick, endTick: this.bars[range[1]].endTick }) : null;
+      api.isLooping = !!range;
+    }
+    if (range && (this.time < this.bars[range[0]].start || this.time >= this.bars[range[1]].end)) this.seek(this.bars[range[0]].start);
+    this.onChange();
+  }
+
+  private swap(change: () => void) { const t = this.time; this.pause(); change(); this.seek(t); }
+  setWaiting(on: boolean) { this.swap(() => { this.waiting = on; }); }
+  setUseAudio(on: boolean) { this.swap(() => { this.useAudio = on && this.hasAudio; }); }
+  setMetronome(on: boolean) { this.metronome = on; if (this.api && this.ready) this.api.metronomeVolume = on ? 1 : 0; this.onChange(); }
+  setCountIn(on: boolean) { this.countIn = on; if (this.api && this.ready) this.api.countInVolume = on ? 1 : 0; this.onChange(); }
+
+  /** How loud the app plays your part. */
+  get guide() { return this.guideVolume; }
+  setGuide(v: number) { this.guideVolume = v; this.applyGuide(); this.onChange(); }
+  private applyGuide() {
+    const s = this.api?.score;
+    if (!s || !this.ready) return;
+    s.tracks.forEach((t, i) => this.api!.changeTrackVolume([t], i === this.track ? this.guideVolume : 1));
+    if (this.el) this.el.volume = this.guideVolume;
+  }
+
+  private finish() {
+    if (this.mode !== 'synth') { this.el?.pause(); this.playing = false; }
+    this.time = this.duration;
+    this.onChange();
+    this.onEnd();
+  }
+
+  /** Re-layout the written tab after it becomes visible. */
+  redraw() { this.api?.render(); }
+
+  destroy() {
+    this.dead = true;
+    cancelAnimationFrame(this.raf);
+    this.countTimer.forEach(clearTimeout);
+    this.el?.pause();
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.api?.destroy();
+    this.api = null;
+  }
+}

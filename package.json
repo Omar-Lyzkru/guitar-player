@@ -1,0 +1,32 @@
+{
+  "name": "guitar-player",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "npm run assets && vite",
+    "build": "npm run assets && tsc --noEmit && vite build",
+    "test": "vitest run",
+    "assets": "node scripts/copy-assets.mjs"
+  },
+  "dependencies": {
+    "@coderline/alphatab": "^1.10.0",
+    "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource/shrikhand": "^6.0.0",
+    "@spotify/basic-pitch": "^1.0.1",
+    "@tonejs/midi": "^2.0.28",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

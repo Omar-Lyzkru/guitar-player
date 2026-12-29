@@ -1,0 +1,3 @@
+*.bat text eol=crlf
+*.sh text eol=lf
+dist/** -diff linguist-generated
