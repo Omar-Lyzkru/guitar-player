@@ -14,11 +14,15 @@ export function band(p: Progress = getProgress()) {
   return [p.active, ...(p.lineup.length ? pick : ['you', ...p.crew.map((c) => c.id), ...p.figures].filter((x, i, a) => x !== p.active && a.indexOf(x) === i))].slice(0, BAND_SIZE);
 }
 
+/** Pictures that are only a head would tower over everyone else at full size. */
+const HEADS: Record<string, number> = { mochi: 0.74, nova: 0.8, baron: 0.86, frost: 0.86, lol: 0.86, tiger: 0.86 };
+
 export function Figure({ id, locked, title, playing, beat = 0.6 }: { id: string; locked?: boolean; title?: string; playing?: boolean; beat?: number }) {
   const p = useProgress(), y = p.look.you, mate = p.crew.find((c) => c.id === id), me = id === 'you';
   const mine = usePic(mate?.pic ?? (me && y.cat === 'mine' ? y.pic : ''));
   const src = mate ? mine : (me && y.cat === 'mine' && mine) || `./cats/${me ? (y.cat === 'mine' ? 'mochi' : y.cat) : id}.webp`;
-  const shape: { size?: number; flip?: boolean } = mate ?? (me ? y : {}), css = { '--beat': `${beat}s`, '--edge': y.edge, '--edge-c': y.edgeColor, '--size': (shape.size ?? 100) / 100, '--lean': `${me ? y.tilt : 0}deg`, '--way': shape.flip ? -1 : 1 } as CSSProperties;
+  const pic = me ? y.cat : id, head = HEADS[pic] ?? 1;
+  const shape: { size?: number; flip?: boolean } = mate ?? (me ? y : {}), css = { '--beat': `${beat}s`, '--edge': y.edge, '--edge-c': y.edgeColor, '--size': ((shape.size ?? 100) / 100) * (mate ? 1 : head), '--lean': `${me ? y.tilt : 0}deg`, '--way': shape.flip ? -1 : 1 } as CSSProperties;
   return <span className={`cutout fx-${y.effect} dance-${y.dance}${playing ? ' playing' : ''}${locked ? ' locked' : ''}`} style={css}><span>{src && <img src={src} alt={title ?? ''} draggable={false} />}</span></span>;
 }
 

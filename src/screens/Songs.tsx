@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bigArt, Cover, Icon, Level, LEVELS, Modal, Stars, toast } from '../components/bits.tsx';
+import { Figure } from '../components/Figure.tsx';
 import { usePic } from '../components/View3D.tsx';
 import { COVERS } from '../lib/covers.ts';
 import { editSong, removeSong, savePic, saveSong, useSongs } from '../lib/library.ts';
@@ -38,7 +39,7 @@ function Row({ song, play }: { song: Song; play: (s: Song) => void }) {
       {song.source !== 'songbook' && (sure
         ? <button className="btn small" onClick={() => { void removeSong(song.id); setProgress((q) => ({ favs: q.favs.filter((x) => x !== song.id) })); }} onBlur={() => setSure(false)}>Delete it?</button>
         : <button className="round" aria-label={`Delete ${song.title}`} onClick={() => setSure(true)}><Icon n="trash" /></button>)}
-      <button className="round" aria-label={`Change cover and details for ${song.title}`} title="Cover and details" onClick={() => setEdit(true)}><Icon n="edit" /></button>
+      <button className="round edit" aria-label={`Change cover and details for ${song.title}`} title="Cover and details" onClick={() => setEdit(true)}><Icon n="edit" /></button>
       <Fav id={song.id} />
       {edit && <EditSong song={song} close={() => setEdit(false)} />}
     </li>
@@ -140,7 +141,7 @@ export function Favorites({ play, go }: { play: (s: Song) => void; go: (tab: str
     <main className="page">
       <div className="head"><h1>Favorites</h1>{favs.length > 1 && <button className="btn" onClick={shuffle}>Play a random one</button>}</div>
       {favs.length ? <div className="cards">{favs.map((s) => <SongCard key={s.id} song={s} play={play} />)}</div>
-        : <div className="empty"><h2>No favorites yet</h2><p>Tap the heart on any song and it’s kept here.</p><button className="btn" onClick={() => go('songs')}>Browse songs</button></div>}
+        : <div className="empty mid"><Figure id="patch" playing /><h2>No favorites yet</h2><p>Tap the heart on any song and it’s kept here.</p><button className="btn" onClick={() => go('songs')}>Browse songs</button></div>}
     </main>
   );
 }

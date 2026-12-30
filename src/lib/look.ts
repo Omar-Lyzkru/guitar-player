@@ -27,7 +27,7 @@ export const RIFFS: Opt[] = [['garage', 'Garage riff'], ['blues', 'Slow blues'],
 export const TONES: Opt[] = [['song', 'As written'], ['24', 'Nylon string'], ['25', 'Steel string'], ['26', 'Jazz box'], ['27', 'Clean electric'], ['28', 'Palm muted'], ['29', 'Overdrive'], ['30', 'Distortion'], ['105', 'Banjo'], ['104', 'Sitar'], ['0', 'Piano'], ['12', 'Marimba'], ['80', '8-bit synth'], ['40', 'Violin']];
 
 const guitarish = (l: Look) => l.guitar.body !== 'acoustic';
-const MY_CATS: Opt[] = [['mochi', 'Mochi'], ['tiger', 'Tiger'], ['smudge', 'Smudge'], ['pepper', 'Pepper'], ['mine', 'My picture']];
+const MY_CATS: Opt[] = [['mochi', 'Chonk'], ['tiger', 'Blep'], ['smudge', 'Dance'], ['pepper', 'Void'], ['ohai', 'O hai'], ['box', 'If it fits'], ['lol', 'LOL'], ['smug', 'Smug'], ['yawn', 'AAAA'], ['mine', 'My picture']];
 
 export const SECTIONS = [
   { id: 'guitar', name: 'My guitar', view: 'guitar', groups: [
@@ -80,10 +80,10 @@ export const SECTIONS = [
       { k: 'zoom', t: 'range', label: 'Size of everything', d: 100, min: 80, max: 140, step: 5, unit: '%', keep: true, local: true },
     ] },
     { name: 'Shape and texture', items: [
-      { k: 'texture', t: 'pick', label: 'Background texture', d: 'tolex', o: [['tolex', 'Amp vinyl'], ['tweed', 'Tweed'], ['rays', 'Sun rays'], ['dots', 'Print dots'], ['check', 'Checkers'], ['wood', 'Wood'], ['none', 'Flat'], ['photo', 'My photo']] },
+      { k: 'texture', t: 'pick', label: 'Background texture', d: 'none', o: [['tolex', 'Amp vinyl'], ['tweed', 'Tweed'], ['rays', 'Sun rays'], ['dots', 'Print dots'], ['check', 'Checkers'], ['wood', 'Wood'], ['none', 'Flat'], ['photo', 'My photo']] },
       { k: 'pic', t: 'pic', label: 'Background photo', d: '', when: (l) => l.theme.texture === 'photo' },
       { k: 'round', t: 'range', label: 'Rounded corners', d: 100, min: 0, max: 200, step: 10, unit: '%' },
-      { k: 'line', t: 'range', label: 'Outline thickness', d: 3, min: 0, max: 6, step: 1, unit: ' px' },
+      { k: 'line', t: 'range', label: 'Outline thickness', d: 2, min: 0, max: 6, step: 1, unit: ' px' },
       { k: 'motion', t: 'pick', label: 'Animation', d: 'full', o: [['full', 'Full'], ['less', 'Less'], ['off', 'Off']], keep: true, local: true },
       { k: 'graphics', t: 'pick', label: '3D graphics', note: 'Still uses less power. Auto picks Still on computers without a graphics chip.', d: 'auto', o: [['auto', 'Auto'], ['live', 'Moving'], ['still', 'Still']], keep: true, local: true },
     ] },

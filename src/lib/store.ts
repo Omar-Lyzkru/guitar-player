@@ -22,7 +22,7 @@ export type Progress = {
   crew: Mate[];
   /** Who stands behind the front figure, if you've chosen. */
   lineup: string[];
-  look: Look; looks: { name: string; look: Look }[];
+  plain: boolean; look: Look; looks: { name: string; look: Look }[];
   edits: Record<string, Edit>;
   /** Lesson steps finished or skipped */
   path: Record<string, { at: string; skipped?: boolean }>;
@@ -40,17 +40,20 @@ export const FRESH: Progress = {
   stats: { hits: 0, seconds: 0, songs: 0, combo: 0, changes: 0, found: 0, imports: 0, loops: 0 },
   quests: { date: '', done: [], base: {} },
   settings: { micDevice: '', micLatency: 60, headphones: false },
-  crew: [], lineup: [], look: DEFAULT, looks: [], edits: {}, path: {}, today: { date: '', seconds: 0 },
+  plain: true, crew: [], lineup: [], look: DEFAULT, looks: [], edits: {}, path: {}, today: { date: '', seconds: 0 },
 };
 
 /** Fills in anything an older save doesn't have. */
 export function upgrade(p: any): Progress {
   const old = p.look ? {} : { notes: { lefty: p.settings?.leftHanded }, sound: { ui: p.settings?.uiSound } };
-  const look = cleanLook(p.look ?? old), order = look.home.order as string;
+  const look = cleanLook(p.look ?? old);
+  // The first look came with a grainy background and heavy outlines. Anyone still on it gets the plain one, once.
+  if (!p.plain && look.theme.texture === 'tolex' && look.theme.bg === DEFAULT.theme.bg && look.theme.line === 3) look.theme = { ...look.theme, texture: 'none', line: 2 };
+  const order = look.home.order as string;
   // Lessons came later: put their card on a home screen saved before that.
   if (!p.path && !order.split(',').includes('lesson')) look.home = { ...look.home, order: order.includes('gig') ? order.replace('gig', 'gig,lesson') : `lesson,${order}` };
   return {
-    ...FRESH, ...p, stats: { ...FRESH.stats, ...p.stats }, settings: { ...FRESH.settings, ...p.settings }, look, path: p.path && typeof p.path === 'object' ? p.path : {},
+    ...FRESH, ...p, plain: true, stats: { ...FRESH.stats, ...p.stats }, settings: { ...FRESH.settings, ...p.settings }, look, path: p.path && typeof p.path === 'object' ? p.path : {},
     looks: (Array.isArray(p.looks) ? p.looks : []).map((x: any) => ({ name: String(x?.name ?? 'Look').slice(0, 30), look: cleanLook(x?.look) })),
     crew: (Array.isArray(p.crew) ? p.crew : []).filter((c: any) => typeof c?.id === 'string' && typeof c.pic === 'string').map((c: any) => ({ id: c.id, name: String(c.name ?? '').slice(0, 24), pic: c.pic, raw: String(c.raw ?? c.pic), cut: !!c.cut, flip: !!c.flip, size: Math.max(60, Math.min(130, +c.size || 100)) })), lineup: Array.isArray(p.lineup) ? p.lineup.filter((x: any) => typeof x === 'string') : [],
     figures: [...new Set(['patch', ...(p.figures ?? [])])] as string[],

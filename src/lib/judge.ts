@@ -1,5 +1,5 @@
 /** Did you play it? Compares what the mic hears with the notes that are due. */
-import { chordMatch } from './pitch.ts';
+import { isChord } from './pitch.ts';
 import type { MicFrame } from './mic.ts';
 import type { FretNote } from './music.ts';
 
@@ -8,7 +8,27 @@ export type StageNote = FretNote & { midi: number; finger: number };
 export type Group = { i: number; t: number; dur: number; tick: number; bar: number; notes: StageNote[]; chord?: string };
 export type Verdict = 'hit' | 'miss' | null;
 
-const EARLY = 0.16, LATE = 0.2, LATE_CHORD = 0.3;
+const EARLY = 0.16, LATE = 0.2;
+/** Seconds after the last moment to play it that the sound may still be recognised */
+const HEAR = 0.16;
+const CHORD_WAIT = 75, CHORD_HOLD = 4;
+const OVERTONES = [19, 24, 28, 31, 34, 36];
+
+/** Decides whether a strum is a certain chord. Chords share notes, so one lucky moment isn't enough: it has to hold. */
+export class ChordEar {
+  private runs = new Map<string, { at: number; attack: number; n: number }>();
+  /** again: this same chord was just played. Its notes never stopped, so the whole sound counts, not only what's new.
+   * The same goes for two-string chords, which have so little to go on. */
+  hears(f: MicFrame, pcs: number[], again = false): boolean {
+    // Low strings blur together at first, so give a chord a moment to ring.
+    if (f.at - f.attackAt < CHORD_WAIT) return false;
+    const key = [...new Set(pcs)].sort().join(), was = this.runs.get(key);
+    if (was?.at === f.at) return was.n >= CHORD_HOLD;
+    const n = isChord(f.freshChroma, pcs) || ((again || pcs.length === 2) && isChord(f.chroma, pcs)) ? (was?.attack === f.attacks ? was.n : 0) + 1 : 0;
+    this.runs.set(key, { at: f.at, attack: f.attacks, n });
+    return n >= CHORD_HOLD;
+  }
+}
 
 export class Judge {
   verdict: Verdict[];
@@ -18,6 +38,9 @@ export class Judge {
   private usedAttack = 0;
   private lastMidi = -1;
   private next = 0;
+  private chords = new ChordEar();
+  /** The note ringing now, and since when */
+  private held = -1; private heldSince = 0;
 
   /** slack: 1 is normal, more forgives more. */
   constructor(private groups: Group[], private slack = 1) { this.verdict = groups.map(() => null); }
@@ -29,14 +52,23 @@ export class Judge {
     this.usedAttack = attacks; this.lastMidi = -1;
   }
 
-  sounds(g: Group, f: MicFrame): boolean {
-    const fresh = f.attacks > this.usedAttack;
-    if (g.notes.length > 1) return fresh && chordMatch(f.chroma, g.notes.map((n) => n.midi % 12)) > 0.5;
-    const want = g.notes[0].midi;
-    // The same note twice needs a new pick; a new note may be slurred into.
-    if (!f.pitch || f.pitch.clarity < 0.8 || (!fresh && want === this.lastMidi)) return false;
+  /** from, to: the earliest and latest moment (performance.now) this could have been played. Older sound is a leftover. */
+  sounds(g: Group, f: MicFrame, from = -Infinity, to = Infinity): boolean {
+    const fresh = f.attacks > this.usedAttack && f.attackAt >= from && f.attackAt <= to;
+    if (g.notes.length > 1) {
+      const pcs = (x?: Group) => [...new Set(x?.notes.map((n) => n.midi % 12))].sort((a, b) => a - b), mine = pcs(g);
+      return fresh && this.chords.hears(f, mine, pcs(this.groups[g.i - 1]).join() === mine.join());
+    }
+    const want = g.notes[0].midi, up = (f.fresh[0]?.midi ?? -99) - want;
+    // The note just picked, with whatever was still ringing taken out.
+    if (fresh && (up === 0 || up === 12)) return true;
+    if (!f.pitch || f.pitch.clarity < 0.8) return false;
     const d = Math.abs(f.pitch.midi - want);
-    return d < 0.7 || Math.abs(d - 12) < 0.4;
+    if (d > 0.5 && Math.abs(d - 12) > 0.3) return false;
+    // The same string again: its low part never stopped, so the pick mostly adds overtones.
+    if (fresh && OVERTONES.includes(up)) return true;
+    // A note that slid or was hammered into has no new pick, but its pitch must be new, and stay.
+    return this.heldSince >= from && f.at - this.heldSince >= 25 && f.at <= to && (fresh || want !== this.lastMidi);
   }
 
   private take(i: number, f: MicFrame) {
@@ -52,15 +84,16 @@ export class Judge {
   /** t = place in the song when this sound was made, delay already removed. Returns groups decided now. */
   feed(t: number, speed: number, f: MicFrame | null): { hit: number[]; miss: number[] } {
     const out = { hit: [] as number[], miss: [] as number[] };
+    if (f?.pitch) { const m = Math.round(f.pitch.midi); if (m !== this.held) { this.held = m; this.heldSince = f.at; } }
     for (let i = this.next; i < this.groups.length; i++) {
       const g = this.groups[i];
       if (g.t - t > EARLY * this.slack * speed) break;
       if (this.verdict[i]) { if (i === this.next) this.next++; continue; }
-      const late = (g.notes.length > 1 ? LATE_CHORD : LATE) * this.slack * speed;
-      if (t - g.t > late) {
+      const past = (t - g.t) / speed, late = LATE * this.slack;
+      if (past > late + HEAR) {
         this.verdict[i] = 'miss'; this.misses++; this.combo = 0; out.miss.push(i);
         if (i === this.next) this.next++;
-      } else if (f && this.sounds(g, f)) {
+      } else if (f && this.sounds(g, f, f.at - (past + EARLY * this.slack) * 1000, f.at - (past - late) * 1000)) {
         const at = t - ((f.at - f.attackAt) / 1000) * speed;
         const off = (at - g.t) / speed;
         if (Math.abs(off) < 0.25) this.timing.push(off);

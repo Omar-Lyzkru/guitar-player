@@ -46,46 +46,120 @@ export function detectPitch(buf: Float32Array, rate: number, minHz = 72, maxHz =
   return { midi, clarity: b };
 }
 
-/** Energy per pitch class from a dB spectrum (AnalyserNode.getFloatFrequencyData). */
-export function chromaFromDb(db: Float32Array, rate: number, fftSize: number): Float32Array {
-  const chroma = new Float32Array(12);
-  const bin = rate / fftSize;
-  const lo = Math.ceil(75 / bin), hi = Math.min(db.length - 2, Math.floor(1400 / bin));
-  const peaks: { f: number; mag: number }[] = [];
-  for (let i = lo; i < hi; i++) {
-    if (db[i] < -85 || db[i] < db[i - 1] || db[i] < db[i + 1]) continue;
-    const a = db[i - 1], b = db[i], c = db[i + 1];
-    peaks.push({ f: (i + (a - c) / (2 * (a - 2 * b + c) || 1)) * bin, mag: 10 ** (b / 20) });
-  }
-  if (!peaks.length) return chroma;
-  // A string sounds at 1x, 2x, 3x… its pitch. Find the string that explains the most sound,
-  // take its overtones out, and repeat: up to six strings.
-  const amp = peaks.map((p) => Math.sqrt(p.mag));
-  const loudest = Math.max(...amp);
-  const stacks: { pc: number; at: number[] }[] = [];
-  for (let m = 40; m <= 79; m++) {
+type Peak = { f: number; mag: number };
+export type Voice = { midi: number; strength: number };
+/**
+ * Which strings are in these peaks, strongest first? A string sounds at 1x, 2x, 3x… its pitch.
+ * Find the string that explains the most sound, take its overtones out, and repeat: up to six strings.
+ */
+export function voicesOf(peaks: Peak[]): Voice[] {
+  const out: Voice[] = [];
+  if (!peaks.length) return out;
+  const amp = peaks.map((p) => Math.sqrt(p.mag)), loudest = Math.max(...amp);
+  const stacks: { midi: number; at: number[] }[] = [];
+  for (let m = 38; m <= 88; m++) {
     const f0 = 440 * 2 ** ((m - 69) / 12), at: number[] = [];
     for (let k = 1; k <= 8; k++) {
       let best = -1, off = 0.03;
-      peaks.forEach((p, i) => { const d = Math.abs(p.f / (f0 * k) - 1); if (d < off) { off = d; best = i; } });
+      for (let i = 0; i < peaks.length; i++) { const d = Math.abs(peaks[i].f / (f0 * k) - 1); if (d < off) { off = d; best = i; } }
       at.push(best);
     }
-    if (at[0] >= 0) stacks.push({ pc: m % 12, at });
+    if (at[0] >= 0) stacks.push({ midi: m, at });
   }
   for (let round = 0; round < 6; round++) {
     let top: (typeof stacks)[number] | null = null, sal = 0;
     for (const st of stacks) {
       if (amp[st.at[0]] < loudest * 0.08) continue;
-      const v = st.at.reduce((sum, i, k) => sum + (i < 0 ? 0 : amp[i] * 0.75 ** k), 0);
+      let v = 0;
+      st.at.forEach((i, k) => { if (i >= 0) v += amp[i] * 0.75 ** k; });
       if (v > sal) { sal = v; top = st; }
     }
     if (!top) break;
-    chroma[top.pc] += sal ** 2;
+    out.push({ midi: top.midi, strength: sal });
     for (const i of top.at) if (i >= 0) amp[i] *= 0.2;
   }
+  return out;
+}
+/** Energy per pitch class, 0..1. */
+export function chromaOf(voices: Voice[]): Float32Array {
+  const chroma = new Float32Array(12);
+  for (const v of voices) chroma[v.midi % 12] += v.strength ** 2;
   const max = Math.max(...chroma);
   if (max > 0) for (let i = 0; i < 12; i++) chroma[i] = Math.sqrt(chroma[i] / max);
   return chroma;
+}
+/** The bumps in a spectrum, placed between bins. */
+function peaksIn(mag: Float32Array, bin: number, floor: number, hiHz = 1400): Peak[] {
+  const out: Peak[] = [], hi = Math.min(mag.length - 2, Math.floor(hiHz / bin));
+  for (let i = Math.max(1, Math.ceil(75 / bin)); i < hi; i++) {
+    if (mag[i] < floor || mag[i] < mag[i - 1] || mag[i] < mag[i + 1]) continue;
+    const a = Math.log(mag[i - 1] + 1e-12), b = Math.log(mag[i] + 1e-12), c = Math.log(mag[i + 1] + 1e-12), s = (a - c) / (2 * (a - 2 * b + c) || 1);
+    out.push({ f: (i + Math.max(-0.5, Math.min(0.5, s))) * bin, mag: mag[i] });
+  }
+  return out;
+}
+/** Energy per pitch class from a dB spectrum (AnalyserNode.getFloatFrequencyData). */
+export function chromaFromDb(db: Float32Array, rate: number, fftSize: number): Float32Array {
+  return chromaOf(voicesOf(peaksIn(db.map((v) => 10 ** (v / 20)), rate / fftSize, 10 ** (-85 / 20))));
+}
+
+const hann = (n: number) => Float32Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n));
+const SHORT = 1024, LONG = 8192;
+/** Spectrum of n samples ending at `end`, at a level that doesn't depend on n. */
+function spectrum(x: Float32Array, end: number, n: number): Float32Array {
+  const y = new Float32Array(LONG), from = Math.max(0, end - n);
+  for (let i = from; i < end; i++) y[i - from] = x[i] * (1 - Math.cos((2 * Math.PI * (i - from)) / n)) / n;
+  return fftMag(y);
+}
+/**
+ * Listens for new plucks. Strings you played earlier keep ringing, so loudness alone can't tell when one is picked.
+ * This watches for any part of the sound that suddenly grows, then looks only at the sound since that moment
+ * and subtracts what was already ringing, to hear the new note by itself.
+ */
+export class Ear {
+  attacks = 0; attackAt = -1e9;
+  /** What the newest pluck added to the sound, strongest first. Empty until there's enough of it to tell. */
+  fresh: Voice[] = [];
+  freshChroma: Float32Array = new Float32Array(12);
+  /** Everything sounding since the newest pluck */
+  chroma: Float32Array = new Float32Array(12);
+  private winS = hann(SHORT);
+  private logs: Float32Array[] = []; private rises: number[] = [];
+  private before = new Float32Array(LONG);
+  private top = 0.02;
+
+  /** all: the last 8192 samples. now: the time in ms. Call it every frame. */
+  hear(all: Float32Array, rate: number, now: number, gate: number) {
+    const x = new Float32Array(SHORT);
+    let pk = 0;
+    for (let i = 0; i < SHORT; i++) { const v = all[LONG - SHORT + i]; pk = Math.max(pk, Math.abs(v)); x[i] = v * this.winS[i]; }
+    this.top = Math.max(pk, this.top * 0.997, 0.004);
+    const log = fftMag(x), g = 320 / (SHORT * this.top), hi = Math.min(log.length - 1, Math.round((8000 * SHORT) / rate));
+    for (let i = 0; i < log.length; i++) log[i] = Math.log1p(log[i] * g);
+    const old = this.logs.at(-2);
+    let rise = 0;
+    if (old) { for (let k = 3; k < hi; k++) { const q = Math.max(old[k - 1], old[k], old[k + 1]); if (log[k] > q) rise += log[k] - q; } rise /= hi - 3; }
+    const usual = this.rises.slice(0, -1).reduce((s, v) => s + v, 0) / Math.max(1, this.rises.length - 1);
+    this.logs = [...this.logs.slice(-2), log]; this.rises = [...this.rises.slice(-9), rise];
+    if (pk > gate * 1.6 && rise > 0.03 + usual && now - this.attackAt > 70) {
+      this.attacks++; this.attackAt = now; this.before.set(all); this.fresh = []; this.freshChroma = new Float32Array(12);
+    }
+    const since = now - this.attackAt;
+    if (pk < gate) { this.chroma = new Float32Array(12); return; }
+    if (since < 45) return;
+    // The pluck began a little before it was noticed.
+    const n = Math.min(LONG, Math.round(((since + 12) / 1000) * rate)), mag = spectrum(all, LONG, n);
+    this.chroma = chromaOf(voicesIn(mag, rate));
+    if (since > 420) return;
+    const past = spectrum(this.before, LONG - Math.round(0.03 * rate), n);
+    this.fresh = voicesIn(mag.map((v, i) => Math.max(0, v - past[i])), rate);
+    this.freshChroma = chromaOf(this.fresh);
+  }
+}
+function voicesIn(mag: Float32Array, rate: number): Voice[] {
+  let most = 0;
+  for (let i = Math.ceil((75 * LONG) / rate); i < (1400 * LONG) / rate; i++) most = Math.max(most, mag[i]);
+  return most > 1e-5 ? voicesOf(peaksIn(mag, rate / LONG, most * 0.03)) : [];
 }
 
 /** 0..1: how much of the sound belongs to these notes, and are most of them there? */
@@ -96,6 +170,14 @@ export function chordMatch(chroma: Float32Array, pcs: number[]): number {
   if (total < 0.5) return 0;
   const present = set.filter((p) => chroma[p] > 0.22).length / set.length;
   return (inside / total) * present;
+}
+const TRIADS = Array.from({ length: 24 }, (_, i) => [i % 12, (i + (i < 12 ? 4 : 3)) % 12, (i + 7) % 12]);
+/** Is it this chord, and not a neighbour that shares some of its notes? */
+export function isChord(chroma: Float32Array, pcs: number[]): boolean {
+  const set = [...new Set(pcs)], mine = chordMatch(chroma, set);
+  if (mine < 0.42) return false;
+  const rivals = [...Array.from({ length: 11 }, (_, k) => set.map((p) => (p + k + 1) % 12)), ...(set.length > 2 ? TRIADS : [])];
+  return rivals.every((o) => o.every((p) => set.includes(p)) || chordMatch(chroma, o) * 0.9 < mine);
 }
 
 // ------------------------------------------------------------- whole recordings

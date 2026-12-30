@@ -1,3 +1,4 @@
+import { ChordEar } from '../lib/judge.ts';
 import { useEffect, useRef, useState } from 'react';
 import { Neck, type NeckDot } from '../components/Neck.tsx';
 import { ChordBox, Icon, Level, Stars, toast } from '../components/bits.tsx';
@@ -29,7 +30,6 @@ export function Training({ play, tool, setTool, onFigures }: { play: (s: Song) =
       {tool === 'tuner' && <Tuner />}{tool === 'chords' && <ChordGym onFigures={onFigures} />}{tool === 'notes' && <NoteFinder onFigures={onFigures} />}{tool === 'metronome' && <Metronome />}
     </main>
   );
-  const styles = [...new Set(DRILLS.map((d) => d.style))];
   return (
     <main className="page">
       <h1>Training</h1>
@@ -38,8 +38,8 @@ export function Training({ play, tool, setTool, onFigures }: { play: (s: Song) =
           <button key={id} className="pedal" style={{ background: c }} onClick={() => setTool(id)}>
             <span className="knobs" aria-hidden="true"><i /><i /><i /></span><b>{name}</b><span>{sub}</span><span className="stomp" aria-hidden="true" /></button>)}
       </div>
-      <div className="head"><h2>Drills</h2><p>Each opens on the stage, where you can slow it down and loop it.</p></div>
-      {styles.map((st) => <section key={st} className="drills"><h3>{st}</h3><ul>{DRILLS.filter((d) => d.style === st).map((d) => <li key={d.id}><button onClick={() => play(d)}><b>{d.title}</b><span>{d.tip}</span>{p.best[d.id] ? <Stars n={p.best[d.id].stars} size={16} /> : <Level n={d.level} />}<Icon n="play" /></button></li>)}</ul></section>)}
+      <div className="head"><h2>Drills</h2></div>
+      <ul className="drills">{DRILLS.map((d) => <li key={d.id}><button onClick={() => play(d)}><b>{d.title}</b><span>{d.tip}</span>{p.best[d.id] ? <Stars n={p.best[d.id].stars} size={16} /> : <Level n={d.level} />}<Icon n="play" /></button></li>)}</ul>
     </main>
   );
 }
@@ -101,14 +101,15 @@ export function ChordGym({ onFigures, first = 0, need, onDone }: { onFigures: (i
   const names = SETS[set][1];
   const cur = names[(run?.i ?? 0) % names.length], next = names[((run?.i ?? 0) + 1) % names.length];
   const ref = useRef({ run, names, used: 0 }); ref.current.run = run; ref.current.names = names;
+  const chords = useRef(new ChordEar());
   const step = () => { ref.current.used = mic.frame.attacks; setRun((r) => r && { ...r, i: r.i + 1, n: r.n + 1 }); };
 
   useEffect(() => mic.onFrame((f) => {
     const { run: r, names: ns, used } = ref.current;
     if (!r) return;
-    const v = chordMatch(f.chroma, chordPitchClasses(ns[r.i % ns.length]));
-    setFit(f.level > 0.006 ? v : 0);
-    if (f.attacks > used && f.at - f.attackAt > 60 && v > 0.52) step();
+    const want = chordPitchClasses(ns[r.i % ns.length]);
+    setFit(f.level > 0.006 ? chordMatch(f.chroma, want) : 0);
+    if (f.attacks > used && chords.current.hears(f, want)) step();
   }), []);
   useEffect(() => {
     if (!run) return;

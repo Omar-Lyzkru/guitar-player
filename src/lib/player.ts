@@ -20,6 +20,23 @@ export const loadEngine = () => (engine ??= new Promise<void>((ok, no) => {
   document.head.append(s);
 }));
 
+/**
+ * The tab engine opens its own sound output, closes it with every song, and keeps asking how late the sound is.
+ * In Firefox on Linux that question can freeze the whole page if it comes while the sound is starting.
+ * So hand it the app's own output, which stays open, and there answer with a usual delay without asking the browser.
+ */
+let shared = false;
+function shareSound() {
+  if (shared) return;
+  shared = true;
+  const ctx = audio(), Real = window.AudioContext;
+  ctx.close = ctx.suspend = async () => {};
+  if (navigator.userAgent.includes('Firefox')) Object.defineProperty(ctx, 'outputLatency', { get: () => 0.03 });
+  const One = function () { return ctx; } as unknown as typeof AudioContext;
+  One.prototype = Real.prototype;
+  window.AudioContext = One;
+}
+
 /** Reads a Guitar Pro or MusicXML file, or says plainly that it can't. */
 export async function readScore(data: ArrayBuffer): Promise<AT.model.Score> {
   await loadEngine();
@@ -82,6 +99,7 @@ export class Player {
   async load(song: Song, host: HTMLElement) {
     await loadEngine();
     if (this.dead) return;
+    shareSound();
     const at = window.alphaTab;
     const api = (this.api = new at.AlphaTabApi(host, {
       core: { fontDirectory: ENGINE + 'font/', engine: 'svg', enableLazyLoading: true, includeNoteBounds: false, logLevel: at.LogLevel.Error },

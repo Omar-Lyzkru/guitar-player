@@ -4,7 +4,7 @@ import { FIGURES, finishSong, levelOf, starsFor, todaysQuests, xpFor } from '../
 import { FRESH, getProgress, setProgress, today, yesterday } from '../src/lib/store';
 
 const g = (i: number, t: number, ...midi: number[]): Group => ({ i, t, dur: 0.5, tick: 0, bar: 0, notes: midi.map((m) => ({ midi: m, string: 1, fret: 0, finger: 0 })) });
-const frame = (midi: number | null, attacks: number, at = 1000) => ({ at, level: 0.1, attackAt: at, attacks, chroma: new Float32Array(12), pitch: midi === null ? null : { midi, clarity: 0.95 } });
+const frame = (midi: number | null, attacks: number, at = 1000, ago = 0) => ({ at, level: 0.1, attackAt: at - ago, attacks, chroma: new Float32Array(12), fresh: midi === null ? [] : [{ midi: Math.round(midi), strength: 1 }], freshChroma: new Float32Array(12), pitch: midi === null ? null : { midi, clarity: 0.95 } });
 
 describe('scoring', () => {
   it('counts right notes, misses silence, and needs a new pick for a repeated note', () => {
@@ -13,17 +13,20 @@ describe('scoring', () => {
     expect(j.feed(1.02, 1, frame(60.1, 1)).hit).toEqual([0]);
     expect(j.feed(1.5, 1, frame(60, 1)).hit).toEqual([]);
     expect(j.feed(1.55, 1, frame(60, 2)).hit).toEqual([1]);
-    expect(j.feed(2.0, 1, frame(62, 2)).hit).toEqual([2]);
+    // Hammered on: no new pick, so the new pitch has to stay a moment.
+    expect(j.feed(2.0, 1, frame(62, 2, 1500)).hit).toEqual([]);
+    expect(j.feed(2.04, 1, frame(62, 2, 1540)).hit).toEqual([2]);
     expect(j.combo).toBe(3);
     expect(j.feed(2.5, 1, frame(66, 3)).hit).toEqual([]);
-    expect(j.feed(2.8, 1, null).miss).toEqual([3]);
+    expect(j.feed(2.95, 1, null).miss).toEqual([3]);
     expect([j.hits, j.misses, j.combo, j.bestCombo]).toEqual([3, 1, 0, 3]);
   });
   it('hears chords by their notes', () => {
     const j = new Judge([g(0, 1, 48, 52, 55)]);
-    const f = frame(null, 1);
-    [0, 4, 7].forEach((p) => (f.chroma[p] = 1));
-    expect(j.feed(1.1, 1, f).hit).toEqual([0]);
+    const f = frame(null, 1, 1000, 100);
+    [0, 4, 7].forEach((p) => (f.freshChroma[p] = 1));
+    const got = [0, 1, 2, 3].map((k) => j.feed(1.1 + k * 0.016, 1, { ...f, at: 1000 + k * 16 }).hit.length);
+    expect(got).toEqual([0, 0, 0, 1]);
   });
   it('slower speed keeps the same real-time leeway', () => {
     const j = new Judge([g(0, 1, 60)]);

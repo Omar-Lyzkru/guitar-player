@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Judge, type Group } from '../src/lib/judge';
+import { Mic } from '../src/lib/mic';
 import { analyseAudio, chordMatch, chromaFromDb, detectPitch, fftMag } from '../src/lib/pitch';
 import { renderPluck } from '../src/lib/audio';
 import { chordPitchClasses, chordShape, shapeNotes, TUNING } from '../src/lib/music';
@@ -55,4 +57,40 @@ describe('hearing', () => {
     expect(Math.abs(f.offset - 0.3)).toBeLessThan(0.04);
     expect(f.chords.map((c) => c.name).filter((_, i) => i < 7)).toEqual(['G', 'D', 'Em', 'C', 'G', 'D', 'C']);
   }, 30000);
+});
+
+describe('the ear', () => {
+  /** Plays notes into the real microphone code: [seconds, midi]. Every string rings on until the end. */
+  const listen = (notes: [number, number][], groups: Group[], fps = 60, ring = 9) => {
+    const pcm = new Float32Array(SR * 4);
+    for (const [t, m] of notes) renderPluck(m, SR).forEach((v, i) => { const at = Math.round(t * SR) + i; if (at < pcm.length && i < ring * SR) pcm[at] += v * 0.12; });
+    const mic = new Mic(), j = new Judge(groups);
+    let end = 0, now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    (mic as unknown as { node: object }).node = { getFloatTimeDomainData: (a: Float32Array) => { for (let i = 0; i < a.length; i++) a[i] = pcm[end - a.length + i] ?? 0; } };
+    for (let f = 0, seen = 0; (end = (f * SR) / fps) < pcm.length; f++) {
+      now = 1000 + (f * 1000) / fps; mic.tick(SR);
+      for (const x of mic.since(seen)) { j.feed((x.at - 1000) / 1000, 1, x); seen = x.at; }
+    }
+    clock.mockRestore();
+    return j.verdict.map((v) => (v === 'hit' ? 1 : 0)).join('');
+  };
+  const g = (i: number, t: number, ...midi: number[]): Group => ({ i, t, dur: 0.3, tick: 0, bar: 0, notes: midi.map((m, k) => ({ midi: m, string: k + 1, fret: 0, finger: 0 })) });
+  const arp = [45, 52, 57, 60, 64, 60, 57, 52].map((m, i) => [0.3 + i * 0.3, m] as [number, number]);
+  const due = arp.map(([t, m], i) => g(i, t, m));
+
+  it('hears every note of a picked chord while the other strings ring', () => expect(listen(arp, due)).toBe('11111111'));
+  it('a wrong note is wrong, even one fret off, even while the right one rings', () => {
+    expect(listen(arp.map(([t, m], i) => [t, i === 3 ? 61 : i === 6 ? 56 : m]), due)).toBe('11101101');
+  });
+  it('hears it all on a computer that draws only 8 frames a second', () => expect(listen(arp, due, 8)).toBe('11111111'));
+  it('silence is a miss', () => expect(listen(arp.filter((_, i) => i !== 4), due)).toBe('11110111'));
+  it('knows a chord from its neighbours', () => {
+    const shape = (n: string) => shapeNotes(chordShape(n)!).map((x) => TUNING[x.string - 1] + x.fret);
+    const seq = ['G', 'C', 'Em', 'Am'], want = seq.map((n, i) => g(i, 0.3 + i * 0.8, ...shape(n)));
+    const strum = (names: string[]) => names.flatMap((n, i) => shape(n).map((m, k) => [0.3 + i * 0.8 + (5 - k) * 0.008, m] as [number, number]));
+    // Changing chords stops the strings, so each strum rings until the next one.
+    expect(listen(strum(seq), want, 60, 0.79)).toBe('1111');
+    expect(listen(strum(['G', 'D', 'Em', 'E']), want, 60, 0.79)).toBe('1010');
+  });
 });

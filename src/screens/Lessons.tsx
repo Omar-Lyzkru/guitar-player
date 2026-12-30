@@ -79,11 +79,10 @@ export function LessonCard({ go }: { go: (to: string) => void }) {
   const c = chapterOf(s.id), done = STEPS.filter((x) => isDone(p, x.id)).length;
   return (
     <section className="lesson-card">
-      <div className="chapter-pic" style={scene(c)} aria-hidden="true" />
       <Figure id={c.host} playing title={nameOf(p, c.host)} />
       <div className="lc-text"><p>{done ? 'Next lesson' : 'New to guitar? Start with'}</p><h2>{s.title}</h2>
         <div className="lc-bar" role="img" aria-label={`${done} of ${STEPS.length} lessons done`}>{CHAPTERS.map((x) => <i key={x.id} style={{ flexGrow: x.steps.length }}><i style={{ width: `${(x.steps.filter((y) => isDone(p, y.id)).length / x.steps.length) * 100}%` }} /></i>)}</div></div>
-      <div className="lc-go"><button className="btn big" onClick={() => go(`lessons/${s.id}`)}>{done ? 'Continue' : 'Start'}</button><button className="btn ghost light" onClick={() => go('lessons')}>See the path</button></div>
+      <div className="lc-go"><button className="btn big" onClick={() => go(`lessons/${s.id}`)}>{done ? 'Continue' : 'Start'}</button></div>
     </section>
   );
 }

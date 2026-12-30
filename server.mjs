@@ -29,7 +29,10 @@ async function api(url, res) {
   try {
     let body = cache.get(target);
     if (!body) {
-      const r = await fetch(target, { signal: AbortSignal.timeout(10000), headers: { accept: 'application/json', 'user-agent': 'guitar-player/1.0' } });
+      const ask = () => fetch(target, { signal: AbortSignal.timeout(10000), headers: { accept: 'application/json', 'user-agent': 'guitar-player/1.0' } });
+      let r = await ask();
+      // The song lookup turns away a request now and then, and is fine a moment later.
+      for (let i = 1; i < 4 && (r.status === 403 || r.status === 429 || r.status >= 500); i++) { await new Promise((ok) => setTimeout(ok, 400 * i)); r = await ask(); }
       if (!r.ok) throw new Error(`${new URL(target).host} answered ${r.status}`);
       body = JSON.stringify(await r.json());
       if (cache.size > 200) cache.clear();

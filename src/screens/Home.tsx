@@ -65,7 +65,6 @@ export function Home({ play, go, onFigures, shop }: { play: (s: Song) => void; g
         <p className="by">{up.artist} <Level n={up.level} /></p>
         <div className="row"><button className="btn big" onClick={() => play(up)}><Icon n="play" />Play</button><button className="btn ghost light" onClick={() => setSkip(skip + 1)}>Pick another</button></div>
       </div>
-      <div className="gig-tools"><button className="btn small glass" onClick={() => go('figures')}>Change the band</button><button className="btn small glass" onClick={() => shop('stage')}>Change the stage</button></div>
     </section>,
     songs: () => <section key="songs">
       <div className="head"><h2>{recent.length ? 'Jump back in' : 'Good first songs'}</h2><button className="link" onClick={() => go('songs')}>All songs</button></div>

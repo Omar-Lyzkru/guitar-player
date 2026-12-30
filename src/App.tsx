@@ -83,8 +83,8 @@ export function App() {
           <div className="stats">
             <span title={`${streak ? `${streak} days in a row` : 'Play a song to start a streak'}. ${Math.floor(playedToday(p) / 60)} of ${p.look.practice.goal} minutes today.`} className={p.streak.last === today() ? 'hot' : ''}><i className="ring" style={{ '--g': goal } as React.CSSProperties}><Icon n="flame" /></i>{streak}<span className="sr"> day streak</span></span>
             <span title="Picks"><Icon n="pick" />{p.picks}<span className="sr"> picks</span></span>
-            <span className="lvl" title={`${lv.into} of ${lv.need} XP to level ${lv.level + 1}`}><b>{lv.level}</b><span>{rankOf(lv.level)}<i><i style={{ width: `${(lv.into / lv.need) * 100}%` }} /></i></span></span>
-            <button className="round cog" onClick={() => openShop()} aria-label="Customize" title="Customize"><Icon n="gear" /><span>Customize</span></button>
+            <span className="lvl" title={`${rankOf(lv.level)}. ${lv.into} of ${lv.need} XP to level ${lv.level + 1}`}><b style={{ '--k': `${(lv.into / lv.need) * 100}%` } as React.CSSProperties}><span className="sr">Level </span>{lv.level}</b></span>
+            <button className="round cog" onClick={() => openShop()} aria-label="Customize" title="Customize"><Icon n="gear" /></button>
           </div>
         </header>
         {active === 0 && <Home play={play} go={go} onFigures={onFigures} shop={openShop} />}

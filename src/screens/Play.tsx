@@ -125,8 +125,8 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
       const dt = Math.min(0.2, (now - last) / 1000);
       last = now;
       const l = live.current, j = judge.current!;
-      const f = l.micOn && mic.frame.at > lastMic ? mic.frame : null;
-      if (f) lastMic = f.at;
+      const heard = l.micOn ? mic.since(lastMic) : [];
+      if (heard.length) lastMic = heard.at(-1)!.at;
       // Jumped back: those notes get a fresh chance.
       if (player.time < lastT - 0.3) j.rewind(player.time, Infinity, mic.frame.attacks);
       lastT = player.time;
@@ -135,11 +135,14 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
         const b = player.bars.findIndex((x) => player.time < x.end);
         if (b >= 0 && b !== bar) { bar = b; l.bars.add(b); }
         if (player.waiting) {
-          if (f && player.holding && j.waitFor(player.cursor, f)) { l.hits++; player.advance(false); setHud({ combo: j.combo, acc: 1, any: true }); }
+          if (heard.some((f) => player.holding && j.waitFor(player.cursor, f))) { l.hits++; player.advance(false); setHud({ combo: j.combo, acc: 1, any: true }); }
         } else if (l.micOn) {
           const t = player.time - (getProgress().settings.micLatency / 1000) * player.speed;
-          const got = j.feed(t, player.speed, f);
-          if (got.hit.length || got.miss.length) { l.hits += got.hit.length; setHud({ combo: j.combo, acc: j.accuracy, any: true }); }
+          let news = false;
+          // Each sound is judged at the moment it was made, not at the moment this ran.
+          for (const f of heard) { const got = j.feed(t - ((performance.now() - f.at) / 1000) * player.speed, player.speed, f); l.hits += got.hit.length; news ||= !!(got.hit.length + got.miss.length); }
+          if (!heard.length) news = !!j.feed(t, player.speed, null).miss.length;
+          if (news) setHud({ combo: j.combo, acc: j.accuracy, any: true });
         }
       }
       const cur = player.waiting && player.playing ? player.cursor : player.groups.findLastIndex((g) => g.t <= player.time + 0.03);

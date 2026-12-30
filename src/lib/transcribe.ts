@@ -1,5 +1,5 @@
 /** Recording in, tab out. Uses Spotify's Basic Pitch model, running in this browser. */
-import { analyseAudio } from './pitch.ts';
+import { analyseAudio, fftMag } from './pitch.ts';
 import { assignFrets, chordShape, type RawNote } from './music.ts';
 import { notesToTex, strumTex } from './tex.ts';
 import { guessLevel, newId } from './importers.ts';
@@ -26,8 +26,27 @@ async function findNotes(pcm: Float32Array, onProgress: (p: number) => void): Pr
   const model = new bp.BasicPitch(`${import.meta.env.BASE_URL}model/model.json`);
   const frames: number[][] = [], onsets: number[][] = [];
   await model.evaluateModel(pcm, (f, o) => { frames.push(...f); onsets.push(...o); }, onProgress);
-  const events = bp.outputToNotesPoly(frames, onsets, 0.5, 0.3, 7, true, 1320, 77, true);
-  return bp.noteFramesToTime(events).map((n) => ({ time: n.startTimeSeconds, dur: n.durationSeconds, midi: n.pitchMidi, amp: n.amplitude }));
+  // Strict first: a ringing string otherwise turns into notes nobody played. Easier if that leaves almost nothing.
+  const pick = (sure: number) => bp.noteFramesToTime(bp.outputToNotesPoly(frames.map((r) => [...r]), onsets.map((r) => [...r]), sure, 0.3, 7, false, 1320, 77, false))
+    .map((n) => ({ time: n.startTimeSeconds, dur: n.durationSeconds, midi: n.pitchMidi, amp: n.amplitude }))
+    .filter((n) => growth(pcm, 22050, n.time, n.midi) > 0.05);
+  const notes = pick(0.7);
+  return notes.length / (pcm.length / 22050) > 0.7 ? notes : pick(0.5);
+}
+
+/** 0..1: how much of this note's sound is new at this moment. A string that is only still ringing gives about 0. */
+export function growth(pcm: Float32Array, rate: number, time: number, midi: number): number {
+  const n = 2048, size = 4096, f0 = 440 * 2 ** ((midi - 69) / 12);
+  const heard = (end: number) => {
+    const y = new Float32Array(size), from = Math.round(end * rate) - n;
+    for (let i = 0; i < n; i++) y[i] = (pcm[from + i] ?? 0) * (1 - Math.cos((2 * Math.PI * i) / n));
+    const mag = fftMag(y);
+    return [1, 2, 3, 4, 5, 6].map((h) => { const c = (f0 * h * size) / rate; let m = 0; for (let i = Math.floor(c - 1); i <= Math.ceil(c + 1); i++) m = Math.max(m, mag[i] ?? 0); return Math.sqrt(m); });
+  };
+  const before = heard(time - 0.02), after = heard(time + 0.1);
+  let up = 0, all = 1e-9;
+  after.forEach((v, i) => { up += Math.max(0, v - before[i]); all += v; });
+  return up / all;
 }
 
 type HeardNote = { time: number; dur: number; midi: number; amp: number };
