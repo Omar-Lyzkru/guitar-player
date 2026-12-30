@@ -78,6 +78,18 @@ export function pluck(midi: number, opts: { gain?: number; when?: number; to?: A
   src.start(opts.when ?? c.currentTime);
 }
 
+/** One pick whose pitch then moves: [seconds, frets above the start]. For showing bends, slides and hammer-ons. */
+export function pluckShape(midi: number, shape: [number, number][], muted = false) {
+  const c = audio(), t = c.currentTime + 0.03, data = renderPluck(midi, c.sampleRate, 2.6, muted ? 'muted' : kit.pluck), buf = c.createBuffer(1, data.length, c.sampleRate), src = c.createBufferSource(), g = c.createGain();
+  buf.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+  src.buffer = buf;
+  shape.forEach(([at, v], i) => { if (i) src.detune.linearRampToValueAtTime(v * 100, t + at); else src.detune.setValueAtTime(v * 100, t); });
+  g.gain.value = 0.5 * (kit.pluck === 'fuzz' && !muted ? 0.45 : 1);
+  if (!muted) g.gain.setTargetAtTime(0, t + shape.at(-1)![0], 0.08);
+  src.connect(g).connect(master);
+  src.start(t);
+}
+
 /** Strum from low to high, slightly spread. */
 export function strum(midis: number[], gain = 0.3, spread = 0.028) {
   const t = audio().currentTime;

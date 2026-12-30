@@ -22,7 +22,7 @@ const TEXT_FONTS: Opt[] = [['Archivo Variable', 'Archivo'], ['Nunito Variable', 
 export const SCENES: Opt[] = [['circus', 'Circus Sideshow, Seurat'], ['crowd', 'The Crowd, Homer'], ['prison', 'Imaginary Prison, Piranesi'], ['bridge', 'Ryōgoku Bridge, Hiroshige'], ['starhall', 'Hall of Stars, Schinkel'], ['theatre', 'Ballet Onstage, Degas'], ['campfire', 'Camp Fire, Homer'], ['wave', 'The Great Wave, Hokusai'], ['wheat', 'Wheat Field, Van Gogh'], ['storm', 'Northeaster, Homer'], ['stars', 'Landscape with Stars, Cross'], ['winter', 'Frozen River, Van der Neer'], ['plain', 'No backdrop'], ['mine', 'My photo']];
 /** Backdrops that were replaced, so older saves and look codes still open on something close. */
 const MOVED: Record<string, string> = { club: 'circus', arena: 'crowd', garage: 'prison', rooftop: 'bridge', space: 'starhall' };
-export const HOME: Opt[] = [['gig', 'The stage'], ['lesson', 'Next lesson'], ['daily', 'Daily picks'], ['quests', 'Quests'], ['next', 'Next cat'], ['songs', 'Songs'], ['stats', 'My numbers']];
+export const HOME: Opt[] = [['gig', 'The stage'], ['ten', '10-minute practice'], ['lesson', 'Next lesson'], ['daily', 'Daily picks'], ['quests', 'Quests'], ['next', 'Next cat'], ['songs', 'Songs'], ['stats', 'My numbers']];
 export const RIFFS: Opt[] = [['garage', 'Garage riff'], ['blues', 'Slow blues'], ['surf', 'Surf run'], ['folk', 'Fingerpicking'], ['metal', 'Heavy'], ['none', 'Silence']];
 export const TONES: Opt[] = [['song', 'As written'], ['24', 'Nylon string'], ['25', 'Steel string'], ['26', 'Jazz box'], ['27', 'Clean electric'], ['28', 'Palm muted'], ['29', 'Overdrive'], ['30', 'Distortion'], ['105', 'Banjo'], ['104', 'Sitar'], ['0', 'Piano'], ['12', 'Marimba'], ['80', '8-bit synth'], ['40', 'Violin']];
 
@@ -164,7 +164,7 @@ export const SECTIONS = [
       { k: 'enter', t: 'text', label: 'Message at the bottom', d: 'Press any key to plug in', max: 40, keep: true, local: true },
       { k: 'open', t: 'pick', label: 'First screen', d: 'home', o: [['home', 'Home'], ['lessons', 'Lessons'], ['songs', 'Songs'], ['favorites', 'Favorites'], ['training', 'Training']], keep: true, local: true },
     ] },
-    { name: 'Home screen', items: [{ k: 'order', t: 'order', label: 'What’s on it, top to bottom', d: 'gig,lesson,daily,quests,next,songs', o: HOME, keep: true, local: true }] },
+    { name: 'Home screen', items: [{ k: 'order', t: 'order', label: 'What’s on it, top to bottom', d: 'gig,ten,lesson,daily,quests,next,songs', o: HOME, keep: true, local: true }] },
   ] },
 ] satisfies { id: string; name: string; view: string; groups: Group[] }[] as { id: Sec; name: string; view: 'guitar' | 'you' | 'theme' | 'notes' | 'sound' | ''; groups: Group[] }[];
 

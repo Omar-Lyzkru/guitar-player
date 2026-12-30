@@ -3,14 +3,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Neck, type NeckDot } from '../components/Neck.tsx';
 import { ChordBox, Icon, Level, Stars, toast } from '../components/bits.tsx';
 import { audio, click, pluck, sfx, strum } from '../lib/audio.ts';
+import { log } from '../lib/coach.ts';
 import { bump, markPractised } from '../lib/game.ts';
 import { mic, micError } from '../lib/mic.ts';
 import { chordPitchClasses, chordShape, midiToHz, NAMES, noteName, shapeNotes, STRING_COLORS, TUNING, type FretNote } from '../lib/music.ts';
 import { chordMatch } from '../lib/pitch.ts';
 import { DRILLS, type Song } from '../lib/songs.ts';
 import { getProgress, useProgress } from '../lib/store.ts';
+import { DailyCard } from './Daily.tsx';
+import { Moves } from './Moves.tsx';
 
-export type Tool = 'tuner' | 'chords' | 'notes' | 'metronome';
+export type Tool = 'tuner' | 'chords' | 'moves' | 'notes' | 'metronome';
 const say = (r: { quests: string[] }) => r.quests.forEach((q) => toast(`Quest done: ${q}`, 'pick'));
 
 /** Mic on/off for a tool, turned off when you leave. */
@@ -22,19 +25,20 @@ function useMic(auto = false) {
   return { on, err, start, stop: () => { mic.stop(); setOn(false); } };
 }
 
-export function Training({ play, tool, setTool, onFigures }: { play: (s: Song) => void; tool: Tool | null; setTool: (t: Tool | null) => void; onFigures: (ids: string[]) => void }) {
+export function Training({ play, tool, move, setTool, go, onFigures }: { play: (s: Song) => void; tool: Tool | null; move?: string; go: (to: string) => void; setTool: (t: Tool | null) => void; onFigures: (ids: string[]) => void }) {
   const p = useProgress();
   if (tool) return (
     <main className="page tool">
       <button className="link back" onClick={() => setTool(null)}><Icon n="back" />Training</button>
-      {tool === 'tuner' && <Tuner />}{tool === 'chords' && <ChordGym onFigures={onFigures} />}{tool === 'notes' && <NoteFinder onFigures={onFigures} />}{tool === 'metronome' && <Metronome />}
+      {tool === 'tuner' && <Tuner />}{tool === 'chords' && <ChordGym onFigures={onFigures} />}{tool === 'moves' && <Moves id={move} pick={(id) => go(`training/moves/${id}`)} onFigures={onFigures} />}{tool === 'notes' && <NoteFinder onFigures={onFigures} />}{tool === 'metronome' && <Metronome />}
     </main>
   );
   return (
     <main className="page">
-      <h1>Training</h1>
+      <div className="head"><h1>Training</h1><button className="link" onClick={() => go('home/progress')}>My progress</button></div>
+      <DailyCard go={go} />
       <div className="pedals">
-        {([['tuner', 'Tuner', 'Do this first, every time', '#3ecb7c'], ['chords', 'Chord changes', 'How many in a minute?', '#ffb930'], ['notes', 'Note finder', 'Learn the neck by heart', '#41a8ff'], ['metronome', 'Metronome', 'Keep steady time', '#e5402b']] as const).map(([id, name, sub, c]) =>
+        {([['tuner', 'Tuner', 'Do this first, every time', '#3ecb7c'], ['chords', 'Chord changes', 'How many in a minute?', '#ffb930'], ['moves', 'Techniques', 'Bends, slides and more', '#b678f2'], ['notes', 'Note finder', 'Learn the neck by heart', '#41a8ff'], ['metronome', 'Metronome', 'Keep steady time', '#e5402b']] as const).map(([id, name, sub, c]) =>
           <button key={id} className="pedal" style={{ background: c }} onClick={() => setTool(id)}>
             <span className="knobs" aria-hidden="true"><i /><i /><i /></span><b>{name}</b><span>{sub}</span><span className="stomp" aria-hidden="true" /></button>)}
       </div>
@@ -100,7 +104,8 @@ export function ChordGym({ onFigures, first = 0, need, onDone }: { onFigures: (i
   const [fit, setFit] = useState(0);
   const names = SETS[set][1];
   const cur = names[(run?.i ?? 0) % names.length], next = names[((run?.i ?? 0) + 1) % names.length];
-  const ref = useRef({ run, names, used: 0 }); ref.current.run = run; ref.current.names = names;
+  const best = useProgress().log.reduce((m, e) => (e.k === 'changes' && e.set === SETS[set][0] ? Math.max(m, e.n) : m), 0);
+  const ref = useRef({ run, names, set, used: 0 }); ref.current.run = run; ref.current.set = set; ref.current.names = names;
   const chords = useRef(new ChordEar());
   const step = () => { ref.current.used = mic.frame.attacks; setRun((r) => r && { ...r, i: r.i + 1, n: r.n + 1 }); };
 
@@ -118,6 +123,7 @@ export function ChordGym({ onFigures, first = 0, need, onDone }: { onFigures: (i
       setLeft(s);
       if (s === 0) {
         const n = ref.current.run!.n;
+        log({ k: 'changes', set: SETS[ref.current.set][0], n, mic: mic.on });
         setRun(null); setLast(n); markPractised(); sfx.win();
         const got = bump({ changes: n, seconds: 60 });
         say(got); if (got.figures.length) onFigures(got.figures);
@@ -141,7 +147,7 @@ export function ChordGym({ onFigures, first = 0, need, onDone }: { onFigures: (i
       <div className="gym-floor">
         <div className="gym-now"><ChordBox name={cur} big />{run && m.on && <div className="bar"><i style={{ width: `${Math.min(100, (fit / 0.52) * 100)}%` }} /></div>}</div>
         <div className="gym-side"><div className="dim"><p>Then</p><ChordBox name={next} /></div>
-          <dl className="facts"><div><dt>Time left</dt><dd>{left}</dd></div><div><dt>Changes</dt><dd>{run?.n ?? last ?? 0}</dd></div></dl></div>
+          <dl className="facts"><div><dt>Time left</dt><dd>{left}</dd></div><div><dt>Changes</dt><dd>{run?.n ?? last ?? 0}</dd></div>{best > 0 && <div><dt>Your best</dt><dd>{best}</dd></div>}</dl></div>
       </div>
       <div className="row">
         {run ? <button className="btn ghost" onClick={() => { setRun(null); setLeft(60); }}>Stop</button> : <button className="btn big" onClick={go}>{last === null ? 'Start the minute' : 'Go again'}</button>}

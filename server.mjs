@@ -1,6 +1,9 @@
 // Guitar Player's local server. No dependencies: serves the built app and passes two
 // song searches on to the web (browsers aren't allowed to ask those sites directly).
-import { createServer } from 'node:http';
+// It can also swap your songs and progress with your other computer, when you ask it to.
+import { createServer, request } from 'node:http';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+import { networkInterfaces } from 'node:os';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,8 +77,81 @@ async function api(url, res) {
   }
 }
 
+// ---- Joining two computers. One opens a door on the home network and shows a code; the other uses the code to come in.
+// The code holds this computer's address and a one-time password. The door shuts after one visit, ten minutes, or five wrong tries.
+const JOIN_PORT = Number(process.env.JOIN_PORT) || 5161, LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', MOST = 600e6;
+let door = null;
+const toCode = (ip, secret) => {
+  let n = (BigInt(ip.split('.').reduce((s, x) => s * 256 + +x, 0)) << 28n) | BigInt(secret), out = '';
+  for (let i = 0; i < 12; i++) { out = LETTERS[Number(n & 31n)] + out; n >>= 5n; }
+  return out.match(/.{4}/g).join('-');
+};
+const fromCode = (code) => {
+  const c = code.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  if (c.length !== 12 || [...c].some((x) => !LETTERS.includes(x))) return null;
+  const n = [...c].reduce((s, x) => s * 32n + BigInt(LETTERS.indexOf(x)), 0n), ip = Number(n >> 28n);
+  return { ip: [24, 16, 8, 0].map((s) => (ip >>> s) & 255).join('.'), secret: Number(n & 0xfffffffn) };
+};
+/** Addresses only used inside homes and offices. The app never calls anywhere else with your songs. */
+const atHome = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip);
+function myAddresses() {
+  const out = [];
+  for (const [name, list] of Object.entries(networkInterfaces())) for (const a of list ?? []) if ((a.family === 'IPv4' || a.family === 4) && !a.internal && atHome(a.address)) out.push({ ip: a.address, odd: /docker|veth|virtual|vmware|vbox|vEthernet|wsl|br-|tun|tap|tailscale/i.test(name) || a.address.startsWith('169.254.') });
+  return out.sort((a, b) => a.odd - b.odd || b.ip.startsWith('192.168.') - a.ip.startsWith('192.168.')).map((a) => a.ip).slice(0, 3);
+}
+const readBody = (stream) => new Promise((ok, no) => {
+  const parts = []; let size = 0;
+  stream.on('data', (d) => { size += d.length; if (size > MOST) { stream.destroy(); no(new Error('too big')); } else parts.push(d); });
+  stream.on('end', () => ok(Buffer.concat(parts))); stream.on('error', no); stream.on('aborted', () => no(new Error('cut off')));
+});
+const shut = () => { if (!door) return; clearTimeout(door.timer); door.server.close(); door.server.closeIdleConnections?.(); if (door.state === 'waiting') door.state = 'closed'; };
+const answer = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
+
+async function joinApi(url, req, res) {
+  // Other web pages can't send this header here, and a made-up site name pointing at this computer is turned away.
+  if (req.headers['x-guitar-player'] !== '1' || !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return void answer(res, 403, { error: 'Not allowed.' });
+  const what = url.pathname.slice('/api/join/'.length);
+  try {
+    if (what === 'open' && req.method === 'POST') {
+      const mine = await readBody(req), ips = myAddresses();
+      if (!ips.length) return void answer(res, 409, { error: 'This computer isn’t on a home network. Connect to the same Wi-Fi as the other one, or use a backup file.' });
+      shut();
+      const secret = randomInt(2 ** 28), want = Buffer.from(String(secret).padStart(9, '0')), d = { state: 'waiting', got: null, tries: 0, server: null, timer: null };
+      d.server = createServer(async (r, s) => {
+        const said = Buffer.from(String(r.headers['x-code'] ?? ''));
+        if (r.method !== 'POST' || r.url !== '/swap' || d.state !== 'waiting') { s.writeHead(404).end(); return; }
+        if (said.length !== want.length || !timingSafeEqual(said, want)) { s.writeHead(403).end(); if (++d.tries >= 5) shut(); return; }
+        d.state = 'busy';
+        try { d.got = await readBody(r); d.state = 'done'; s.writeHead(200, { 'content-type': 'application/json', connection: 'close' }).end(mine, shut); } catch { d.state = 'waiting'; s.destroy(); }
+      });
+      await new Promise((ok, no) => { d.server.once('error', no); d.server.listen(JOIN_PORT, '0.0.0.0', ok); });
+      d.timer = setTimeout(shut, 10 * 60e3); d.timer.unref();
+      door = d;
+      return void answer(res, 200, { codes: ips.map((ip) => toCode(ip, secret)) });
+    }
+    if (what === 'state') return void answer(res, 200, { state: door?.state === 'busy' ? 'waiting' : door?.state ?? 'closed' });
+    if (what === 'got' && door?.got) { const body = door.got; door = null; return void answer(res, 200, body); }
+    if (what === 'close') { shut(); door = null; return void answer(res, 200, {}); }
+    if (what === 'with' && req.method === 'POST') {
+      const mine = await readBody(req), to = fromCode(url.searchParams.get('code') ?? '');
+      if (!to || !atHome(to.ip)) return void answer(res, 400, { error: 'That code doesn’t look right. It’s 12 letters and numbers.' });
+      const theirs = await new Promise((ok, no) => {
+        const q = request({ host: to.ip, port: JOIN_PORT, path: '/swap', method: 'POST', headers: { 'x-code': String(to.secret).padStart(9, '0'), 'content-length': mine.length } }, (r) => { if (r.statusCode === 200) readBody(r).then(ok, no); else { r.resume(); no(new Error(`status ${r.statusCode}`)); } });
+        q.setTimeout(8000, () => { if (!q.socket || q.socket.connecting) q.destroy(new Error('no answer')); });
+        q.on('error', no); q.end(mine);
+      });
+      return void answer(res, 200, theirs);
+    }
+    answer(res, 404, { error: 'Nothing here.' });
+  } catch (e) {
+    console.log('Joining failed:', e.code ?? e.message);
+    answer(res, 502, { error: e.code === 'EADDRINUSE' ? 'Something else on this computer is in the way. Show the code on the other computer instead.' : /status 40/.test(e.message) ? 'The other computer said no. The code may have run out. Make a new one there.' : 'Couldn’t reach the other computer. Check that both are on the same Wi-Fi. If the other one runs Windows and asked about Node.js, choose Allow, or show the code on this one instead.' });
+  }
+}
+
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/join/')) return void joinApi(url, req, res);
   if (url.pathname.startsWith('/api/')) return void api(url, res);
   let path;
   try { path = normalize(join(root, decodeURIComponent(url.pathname))); } catch { res.writeHead(400).end(); return; }
@@ -100,7 +176,7 @@ server.on('error', (e) => {
   console.log(`Guitar Player is already running at ${address}`);
   open();
 });
-// Only this computer can reach it.
+// Only this computer can reach the app itself.
 server.listen(port, 'localhost', () => {
   console.log(`\n  Guitar Player is running at ${address}\n  Leave this window open while you play. Close it to stop.\n`);
   open();

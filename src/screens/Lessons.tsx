@@ -1,4 +1,5 @@
 /** The lesson path: a map you follow along a guitar cable, and the page for each stop. */
+import { Moves } from './Moves.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Burst, ChordBox, Icon, Modal, Stars } from '../components/bits.tsx';
 import { Figure, nameOf } from '../components/Figure.tsx';
@@ -10,7 +11,7 @@ import { chapterDone, chapterOf, CHAPTERS, isAhead, isDone, nextStep, passStep, 
 import { useProgress } from '../lib/store.ts';
 import { ChordGym, NoteFinder, Tuner } from './Training.tsx';
 
-const ICON: Record<Step['kind'], string> = { know: 'hand', play: 'play', tune: 'metro', changes: 'loop', find: 'search' };
+const ICON: Record<Step['kind'], string> = { know: 'hand', play: 'play', tune: 'metro', changes: 'loop', find: 'search', move: 'hand' };
 const isGig = (s: Step) => s.kind === 'play' && !!s.gig;
 const scene = (c: Chapter) => ({ backgroundImage: `url(scenes/${c.scene}.webp)` });
 
@@ -114,6 +115,7 @@ export function Lesson({ step: s, go, onFigures }: { step: Step; go: (to: string
       <p className="goal"><Icon n="star" />{s.goal}{s.kind === 'tune' && <button className="link" onClick={finish}>I tuned it another way</button>}</p>
       {s.kind === 'tune' && <Tuner onDone={finish} />}
       {s.kind === 'changes' && <ChordGym onFigures={onFigures} first={s.set} need={s.need} onDone={finish} />}
+      {s.kind === 'move' && <Moves id={s.move} need onDone={finish} onFigures={onFigures} />}
       {s.kind === 'find' && <NoteFinder onFigures={onFigures} need={s.need} onDone={finish} />}
       {won && <Done won={won} s={s} leave={leave} />}
     </main>
@@ -135,7 +137,7 @@ export function Lesson({ step: s, go, onFigures }: { step: Step; go: (to: string
               {!end ? <button className="btn big" disabled={waiting} onClick={pass}>Next</button>
                 : s.kind === 'know' ? <button className="btn big" disabled={waiting} onClick={finish}>Finish</button>
                   : s.kind === 'play' ? <><button className="btn big" onClick={() => go(`play/${s.song}/${s.id}`)}><Icon n="play" />Play it</button><button className="btn ghost" onClick={() => go(`play/${s.song}/${s.id}/slow`)}><Icon n="hand" />One note at a time</button></>
-                    : <button className="btn big" onClick={() => setTool(true)}>{{ tune: 'Open the tuner', changes: 'Start changing', find: 'Start the hunt' }[s.kind]}</button>}
+                    : <button className="btn big" onClick={() => setTool(true)}>{{ tune: 'Open the tuner', changes: 'Start changing', find: 'Start the hunt', move: 'Try it' }[s.kind]}</button>}
               {i > 0 && <button className="link" onClick={() => { setI(i - 1); setAsked(0); setMiss(''); }}>Back</button>}
               {s.cards.length > 1 && <span className="pips" role="img" aria-label={`Page ${i + 1} of ${s.cards.length}`}>{s.cards.map((_, k) => <Icon key={k} n="pick" size={k === i ? 18 : 13} />)}</span>}
             </div>}

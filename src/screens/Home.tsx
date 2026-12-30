@@ -6,6 +6,7 @@ import { canClaim, claimDaily, DAILY, FIGURES, playedToday, QUEST_PICKS, todaysQ
 import { findSong, useSongs } from '../lib/library.ts';
 import { type Song } from '../lib/songs.ts';
 import { useProgress } from '../lib/store.ts';
+import { DailyCard } from './Daily.tsx';
 import { LessonCard } from './Lessons.tsx';
 import { SongCard } from './Songs.tsx';
 
@@ -50,12 +51,13 @@ export function Home({ play, go, onFigures, shop }: { play: (s: Song) => void; g
       <Figure id={nextFig.f.id} locked title={`${nextFig.f.name}, not unlocked yet`} />
     </section>,
     stats: () => <section key="stats" className="plate">
-      <h2>My numbers</h2>
+      <div className="head"><h2>My numbers</h2><button className="link" onClick={() => go('home/progress')}>See more</button></div>
       <p className="today"><b>{Math.floor(done / 60)}</b> of {p.look.practice.goal} minutes today</p><div className="bar"><i style={{ width: `${Math.min(100, (done / goal) * 100)}%` }} /></div>
       <dl className="nums">{([['Time played', time(p.stats.seconds)], ['Songs finished', p.stats.songs], ['Notes hit', p.stats.hits.toLocaleString()], ['Longest run', p.stats.combo], ['Best streak', `${p.streak.best} days`], ['Songs with 3 stars', Object.values(p.best).filter((b) => b.stars >= 3).length]] as const).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     </section>,
   };
   const wide: Record<string, () => ReactNode> = {
+    ten: () => <DailyCard key="ten" go={go} />,
     lesson: () => <LessonCard key="lesson" go={go} />,
     gig: () => <section key="gig" className="gig">
       <BandStage ids={band} />

@@ -15,13 +15,15 @@ The app opens at http://localhost:5151. Leave the black window open while you pl
 
 ## What's in it
 
-- **Lessons.** A path of 29 steps in six chapters, from naming the strings to your first full song and a bit beyond. Each chapter ends with a gig. Already know some of it? Skip ahead.
+- **Lessons.** A path of 34 steps in seven chapters, from naming the strings to your first full song, then hammer-ons, slides and bends. Each chapter ends with a gig. Already know some of it? Skip ahead.
+- **10-minute practice.** One button on the home screen: a warm-up, the bars you had trouble with last time, then a song you like.
 - **Songs.** 22 built-in songs, from first-week melodies to Romanza. Search folk tunes online and play them straight away. Look up any other song and jump to its tab.
 - **Add your own.** Guitar Pro, MusicXML and MIDI files, pasted text tab, or lyrics with chords.
 - **From sound.** Give it a recording and it works out the chords, or writes every note as tab. The AI model runs on your computer, on the graphics chip if it can.
 - **On stage.** Slow down without changing pitch, loop a few bars, speed up a little on each clean pass, or have it wait for each note.
-- **Mic scoring.** Right notes, streaks, stars, early or late, and which bars to work on.
-- **Training.** Tuner, chord-change trainer, note finder, metronome, and 8 drills.
+- **Mic scoring.** Right notes, streaks, stars, early or late, and what went wrong: “That was fret 3. It’s fret 2.”
+- **Training.** Tuner, chord-change trainer, technique trainer (hammer-ons, pull-offs, slides, palm muting, bends, vibrato), note finder, metronome, and 11 drills.
+- **My progress.** Minutes each week, accuracy on each song over time, chord changes a minute, and the bars that still need work. Press the flame at the top.
 - **The band.** Daily picks, quests, and 17 cats to unlock, plus your own character.
 - **Your own characters.** Copy a picture anywhere, open **The band** and press `Ctrl+V`. The app cuts out a plain background and puts them on stage. A `.guitarpack` file adds several at once: drop it on the window. Pictures stay in your browser and are never uploaded.
 - **Customize.** The cog changes nearly everything: your 3D guitar, your character, the band's sticker edges and dance moves, colors, fonts, textures, stage, lights, note shapes, string colors, sounds, scoring, keys, and what's on the home screen. Start from 9 ready-made looks, press **Surprise me**, save your own, or swap look codes with a friend.
@@ -31,11 +33,18 @@ The app opens at http://localhost:5151. Leave the black window open while you pl
 - **Turn the app's guitar down when the mic is on**, or wear headphones. Otherwise the mic hears the app.
 - If good notes score as late, open **Customize, Mic and backup** and press **Measure it** to set the mic delay.
 - An acoustic guitar near the laptop mic is fine. An electric works through an amp or an audio interface.
-- Songs and progress are saved in the browser on each computer. To move them, use **Save a backup** in the same place.
+- Songs and progress are saved in the browser on each computer. To put two computers together, open **Customize, Mic and backup** on both. Press **Show a code** on one and **Type a code** on the other. Both need to be on the same home Wi-Fi. If Windows asks about Node.js, allow it on private networks. No Wi-Fi? Save a backup file and load it on the other one. Joining never deletes anything and never counts anything twice.
+- The mic can’t catch everything. In a full strum it only sometimes hears that one string was quiet, and it can’t always tell a hammer-on from a second pick.
 - Tuned down a half step, or using a capo? Set it under **Customize, Practice** and the app plays and listens to match.
 - On an old computer, set **3D graphics** to Still and **Animation** to Less under **Colors and type**.
 
 On stage: `Space` play, `←` `→` jump a bar, `-` `=` speed, `L` loop, `W` wait for me, `M` metronome, `Enter` got it, `Esc` back. You can change every key.
+
+## Your songs stay yours
+
+This repository holds no copyrighted songs. The built-in tunes are traditional, out of copyright, or written for this app. Anything you add (tabs, recordings, pictures) stays in your browser. It's never uploaded and never part of this repository, and common song and backup files are ignored by git so they don't get in by accident. Only add music you're allowed to use, and don't share backups that hold other people's songs.
+
+Joining two computers sends your songs and progress straight from one to the other over your home network, only when you ask, with a code that works once. It isn't encrypted, so use it on Wi-Fi you trust.
 
 ## Changing the code
 
@@ -52,6 +61,9 @@ npm run build   # rebuilds dist/, which is what start.bat and start.sh serve
 | --- | --- |
 | `src/lib/player.ts` | Playback and the clock everything follows |
 | `src/lib/judge.ts`, `mic.ts`, `pitch.ts` | Listening and scoring |
+| `src/lib/coach.ts` | Mistakes in words, weak bars, and the daily practice plan |
+| `src/lib/moves.ts` | Listening for bends, slides and other techniques |
+| `src/lib/merge.ts`, `join.ts` | Putting two computers' progress together |
 | `src/lib/music.ts` | Choosing strings, frets and fingers |
 | `src/lib/transcribe.ts` | Recording to tab |
 | `src/lib/songs.ts` | The songbook. Add songs here |
@@ -63,7 +75,7 @@ npm run build   # rebuilds dist/, which is what start.bat and start.sh serve
 
 ## Thanks
 
-[alphaTab](https://alphatab.net) (MPL-2.0) draws and plays the tab. [Basic Pitch](https://github.com/spotify/basic-pitch-ts) by Spotify (Apache-2.0) hears the notes. Folk tunes come from [The Session](https://thesession.org). Song names come from Apple’s music search, or [MusicBrainz](https://musicbrainz.org) when that is busy. [three.js](https://threejs.org) (MIT) draws the guitar. Fonts come from [Fontsource](https://fontsource.org) under the Open Font License or Apache License 2.0. The built-in tunes are traditional or out of copyright, plus two short originals.
+[alphaTab](https://alphatab.net) (MPL-2.0) draws and plays the tab. [Basic Pitch](https://github.com/spotify/basic-pitch-ts) by Spotify (Apache-2.0) hears the notes. Folk tunes come from [The Session](https://thesession.org). Song names come from Apple’s music search, or [MusicBrainz](https://musicbrainz.org) when that is busy. [three.js](https://threejs.org) (MIT) draws the guitar. Fonts come from [Fontsource](https://fontsource.org) under the Open Font License or Apache License 2.0. The built-in tunes are traditional or out of copyright, plus a few short originals and drills written for this app. Full license texts are in [`dist/licenses.txt`](dist/licenses.txt).
 
 The paintings are public domain images from [The Metropolitan Museum of Art](https://www.metmuseum.org/art/collection)'s Open Access collection: Vincent van Gogh, *Wheat Field with Cypresses*; Henri-Edmond Cross, *Landscape with Stars*; John Constable, *Salisbury Cathedral from the Bishop's Grounds*; Georges Seurat, *Circus Sideshow*; Vincent van Gogh, *Irises*; Katsushika Hokusai, *The Great Wave*; George Henry Durrie, *Red School House (Country Scene)*; Albert Bierstadt, *Sunrise on the Matterhorn*; Camille Pissarro, *The Boulevard Montmartre on a Winter Morning*; Barend Cornelis Koekkoek, *Winter Landscape, Holland*; Winslow Homer, *Northeaster*; Jacob van Ruisdael, *Wheat Fields*; Rosa Bonheur, *The Horse Fair*; Paul Cézanne, *The Card Players*; Johannes Vermeer, *Young Woman with a Lute*; Edgar Degas, *Dancers Practicing at the Barre*; Auguste Renoir, *Two Young Girls at the Piano*; Winslow Homer, *Moonlight, Wood Island Light*; George Inness, *Sunrise*; Claude Lorrain, *Sunrise*; Pieter Bruegel the Elder, *The Harvesters*; Édouard Manet, *The Spanish Singer*; Edgar Degas, *The Rehearsal of the Ballet Onstage*; Winslow Homer, *Camp Fire*; Aert van der Neer, *Sports on a Frozen River*; Winslow Homer, *Fire-Works on the Night of the Fourth of July*; Giovanni Battista Piranesi, *The Well* from *Imaginary Prisons*; Utagawa Hiroshige, *Fireworks at Ryōgoku Bridge*; Karl Friedrich Thiele after Karl Friedrich Schinkel, *The Hall of Stars in the Palace of the Queen of the Night*.
 

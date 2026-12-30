@@ -107,7 +107,7 @@ export function bump(stats: Partial<Progress['stats']>) {
   const s = { ...p.stats };
   for (const [k, v] of Object.entries(stats) as [keyof typeof s, number][]) s[k] = k === 'combo' ? Math.max(s.combo, v) : s[k] + v;
   const day = p.today.date === today() ? p.today.seconds : 0;
-  setProgress({ stats: s, ...(stats.seconds ? { today: { date: today(), seconds: day + stats.seconds } } : {}) });
+  setProgress({ stats: s, ...(stats.seconds ? { today: { date: today(), seconds: day + stats.seconds }, days: { ...p.days, [today()]: day + stats.seconds } } : {}) });
   return { quests: settleQuests(), figures: checkUnlocks() };
 }
 
@@ -145,4 +145,19 @@ export function finishSong(r: PlayResult): Reward {
   const got = bump({ songs: 1, combo: r.combo });
   const after = levelOf(p.xp + xp).level;
   return { xp, picks, stars, record, levelUp: after > before ? after : null, ...got };
+}
+
+export const DAILY_PICKS = 25;
+/** Moves the ten-minute practice on. The last part pays out, once a day. Returns null when nothing changed. */
+export function finishDaily(done: number): { picks: number; figures: string[] } | null {
+  const p = getProgress();
+  if (p.plan?.date !== today()) return null;
+  done = Math.min(done, p.plan.parts.length);
+  if (done <= p.plan.done) return null;
+  const end = done >= p.plan.parts.length;
+  // Skipping through doesn't count as practice.
+  const played = playedToday(p) >= 180, pay = end && played ? DAILY_PICKS : 0;
+  if (played) markPractised();
+  setProgress((q) => ({ plan: { ...q.plan!, done }, picks: q.picks + pay }));
+  return { picks: pay, figures: checkUnlocks() };
 }

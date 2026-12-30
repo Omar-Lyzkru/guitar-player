@@ -1,0 +1,126 @@
+/** Puts mistakes into words, keeps the practice log, and plans the daily ten minutes. */
+import type { Group, Judge, Slip } from './judge.ts';
+import { noteName, TUNING, type FretNote } from './music.ts';
+import type { Song } from './songs.ts';
+import { getProgress, setProgress, today, type Entry, type Progress } from './store.ts';
+
+// ------------------------------------------------------------- what went wrong
+
+const stringName = (s: number, tuning: number[]) => (s === 1 ? 'thin ' : s === tuning.length ? 'thick ' : '') + noteName(tuning[s - 1]);
+const fretName = (f: number) => (f ? `fret ${f}` : 'open');
+const a = (n: string) => `${/^[AEF]/.test(n) ? 'an' : 'a'} ${n}`;
+
+/** One mistake in one short sentence. Empty when there is nothing useful to say. */
+export function say(s: Slip, g: Group, tuning = TUNING): string {
+  if (s.kind === 'silent') return 'Didn’t hear that one.';
+  if (s.kind === 'early') return g.notes.length > 1 ? 'Right chord, too early.' : 'Right note, too early.';
+  if (s.kind === 'late') return g.notes.length > 1 ? 'Right chord, too late.' : 'Right note, too late.';
+  if (s.kind === 'chord') {
+    const name = g.chord ?? '', it = name ? ` It’s ${name}.` : '';
+    if (s.like) return `That sounded like ${s.like}.${it}`;
+    return s.dead.length ? quietText(s.dead, name, tuning) : '';
+  }
+  if (s.kind !== 'note') return '';
+  const want = g.notes[0], w = `${stringName(want.string, tuning)} string`;
+  if (!s.spot) return `That was ${a(noteName(s.midi))}. It’s ${a(noteName(want.midi))}: ${w}, ${fretName(want.fret)}.`;
+  if (s.spot.string === want.string) return s.spot.fret === 0 ? `That was the open ${w}. It’s fret ${want.fret}.` : `That was fret ${s.spot.fret}. It’s ${want.fret ? `fret ${want.fret}` : `the open ${w}`}.`;
+  return `That was the ${stringName(s.spot.string, tuning)} string. It’s the ${w}${s.spot.fret === want.fret ? '' : `, ${fretName(want.fret)}`}.`;
+}
+function quietText(dead: number[], chord: string, tuning: number[]) {
+  const names = [...dead].sort((x, y) => y - x).map((d) => stringName(d, tuning));
+  return `${chord ? `In ${chord}, the` : 'The'} ${names.join(' and ')} string${names.length > 1 ? 's' : ''} didn’t ring.`;
+}
+
+export type Fault = { text: string; count: number; bars: number[]; /** Where it should be, to show on the neck */ want: FretNote[]; got: FretNote | null };
+/** The mistakes worth fixing, most frequent first. */
+export function faults(j: Pick<Judge, 'slips' | 'quiet' | 'bends'>, groups: Group[], tuning = TUNING, most = 4): Fault[] {
+  const by = new Map<string, Fault>();
+  const add = (text: string, g: Group, got: FretNote | null) => {
+    if (!text) return;
+    const f = by.get(text) ?? { text, count: 0, bars: [], want: g.notes.map(({ string, fret }) => ({ string, fret })), got };
+    f.count++;
+    if (!f.bars.includes(g.bar)) f.bars.push(g.bar);
+    by.set(text, f);
+  };
+  for (const s of j.slips) if (s) add(say(s, groups[s.i], tuning), groups[s.i], s.kind === 'note' ? s.spot : null);
+  for (const b of j.bends) if (b.got < b.want - 0.35) add(`Bend stopped short. Push until it sounds like ${noteName(groups[b.i].notes[0].midi + b.want)}.`, groups[b.i], null);
+  // A string that is quiet once is luck. Half the time, it's a finger.
+  const chords = new Map<string, { n: number; dead: Map<number, Group[]> }>();
+  for (const q of j.quiet) {
+    const g = groups[q.i], key = g.notes.map((n) => `${n.string}.${n.fret}`).join(' '), c = chords.get(key) ?? { n: 0, dead: new Map() };
+    c.n++;
+    for (const d of q.dead) c.dead.set(d, [...(c.dead.get(d) ?? []), g]);
+    chords.set(key, c);
+  }
+  for (const c of chords.values()) for (const [d, gs] of c.dead) if (gs.length >= 3 && gs.length >= c.n / 2) {
+    const name = groups.slice(0, gs[0].i + 1).findLast((g) => g.chord)?.chord ?? '';
+    for (const g of gs) add(quietText([d], name, tuning), g, null);
+  }
+  return [...by.values()].sort((x, y) => y.count - x.count).slice(0, most);
+}
+export const barList = (bars: number[]) => { const b = [...bars].sort((x, y) => x - y).map((x) => x + 1); return b.length === 1 ? `Bar ${b[0]}` : b.length <= 5 ? `Bars ${b.slice(0, -1).join(', ')} and ${b.at(-1)}` : `Bars ${b.slice(0, 4).join(', ')} and ${b.length - 4} more`; };
+
+// ------------------------------------------------------------- the log
+
+const KEEP = 3000;
+/** Adds a line to the practice log. */
+export function log(e: DistributiveOmit<Entry, 'at'>, at = Date.now()) {
+  setProgress((p) => ({ log: [...p.log, { ...e, at } as Entry].slice(-KEEP) }));
+}
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+const day = (at: number) => today(new Date(at));
+/** Minutes a week for the last few weeks, oldest first. Weeks start on Monday. */
+export function weeks(p: Pick<Progress, 'days'>, n = 8, now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  return Array.from({ length: n }, (_, k) => {
+    const from = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 7 * (n - 1 - k));
+    const secs = Array.from({ length: 7 }, (_, d) => p.days[today(new Date(from.getFullYear(), from.getMonth(), from.getDate() + d))] ?? 0);
+    return { from, minutes: secs.reduce((x, y) => x + y, 0) / 60, days: secs.filter((x) => x >= 60).length };
+  });
+}
+export type Run = Extract<Entry, { k: 'song' }>;
+export const runsOf = (p: Pick<Progress, 'log'>, id?: string) => p.log.filter((e): e is Run & { acc: number } => e.k === 'song' && e.acc !== null && (!id || e.id === id));
+
+// ------------------------------------------------------------- today's ten minutes
+
+export type Part = { kind: 'warm' | 'weak' | 'song'; song: string; bars?: [number, number]; minutes: number; why: string };
+const WARM = ['d-spider', 'd-chords-easy', 'd-c-major', 'd-hammer', 'd-chords-gcd', 'd-am-pent'];
+
+/** Bars that went badly and haven't been fixed since, most recent song first. */
+export function weakSpots(p: Pick<Progress, 'log'>, has: (id: string) => boolean): { id: string; bars: [number, number]; at: number; score: number }[] {
+  const out: ReturnType<typeof weakSpots> = [], seen = new Set<string>();
+  for (let i = p.log.length - 1; i >= 0; i--) {
+    const e = p.log[i];
+    if (e.k !== 'song' || e.acc === null || seen.has(e.id)) continue;
+    seen.add(e.id);
+    if (!e.weak || !has(e.id)) continue;
+    const [x, y, score] = e.weak;
+    if (!p.log.slice(i + 1).some((f) => f.k === 'bars' && f.id === e.id && f.from <= x && f.to >= y && f.acc >= 0.9 && f.speed >= 0.95)) out.push({ id: e.id, bars: [x, y], at: e.at, score });
+  }
+  return out;
+}
+
+export function planToday(p: Progress, find: (id: string) => Song | undefined, book: Song[], now = Date.now()): Part[] {
+  const date = day(now), n = Math.floor(new Date(`${date}T12:00`).getTime() / 864e5), has = (id: string) => !!find(id);
+  // Someone in their first week warms up on easy things.
+  const fresh = book.filter((s) => (p.best[s.id]?.stars ?? 0) >= 2).length < 3 && !p.path['two-chords'];
+  const warm = fresh ? ['d-open-strings', 'd-spider'] : WARM, first = warm[n % warm.length];
+  // Yesterday's trouble first, then older trouble.
+  const weak = weakSpots(p, has).sort((x, y) => (day(x.at) === date ? 1 : 0) - (day(y.at) === date ? 1 : 0) || y.at - x.at)[0];
+  const lastPlayed = (id: string) => p.log.findLast((e) => e.k === 'song' && e.id === id)?.at ?? 0;
+  const rested = (ids: string[]) => ids.filter((id) => id !== weak?.id && find(id)?.kind === 'song').sort((x, y) => lastPlayed(x) - lastPlayed(y))[0];
+  const liked = rested(p.favs), known = rested(Object.keys(p.plays)), easy = [...book].filter((s) => s.id !== weak?.id).sort((x, y) => x.level - y.level || (p.plays[x.id] ?? 0) - (p.plays[y.id] ?? 0))[0].id;
+  const parts: Part[] = [{ kind: 'warm', song: first, minutes: weak ? 2 : 4, why: 'Goes round slowly and speeds up as you get cleaner.' }];
+  if (weak) parts.push({ kind: 'weak', song: weak.id, bars: weak.bars, minutes: 3, why: `${Math.round(weak.score * 100)}% right last time. Slow first, then faster.` });
+  parts.push({ kind: 'song', song: liked ?? known ?? easy, minutes: weak ? 5 : 6, why: liked ? 'One of your favorites. Play it through.' : known ? 'You’ve played this one. Play it through.' : 'A good first song. Play it through.' });
+  return parts;
+}
+/** Today's plan: made once, so it doesn't change halfway through. */
+export function todaysPlan(find: (id: string) => Song | undefined, book: Song[]): NonNullable<Progress['plan']> {
+  const p = getProgress();
+  if (p.plan?.date === today() && p.plan.parts.every((x) => find(x.song))) return p.plan;
+  const plan = { date: today(), parts: planToday(p, find, book), done: 0 };
+  setProgress({ plan });
+  return plan;
+}

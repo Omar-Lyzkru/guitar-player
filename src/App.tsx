@@ -10,6 +10,8 @@ import { getProgress, today, useProgress, yesterday } from './lib/store.ts';
 import { AddSong, type AddStart } from './screens/AddSong.tsx';
 import { Customize } from './screens/Customize.tsx';
 import { addPeople, Figures, isPack, Unbox } from './screens/Figures.tsx';
+import { Daily } from './screens/Daily.tsx';
+import { ProgressPage } from './screens/Progress.tsx';
 import { Home } from './screens/Home.tsx';
 import { Lesson, Lessons } from './screens/Lessons.tsx';
 import { Play } from './screens/Play.tsx';
@@ -43,12 +45,12 @@ export function App() {
   useEffect(() => { document.title = p.look.home.title || 'Guitar Player'; }, [p.look.home.title]);
 
   const go = useCallback((to: string) => { location.hash = `/${to}`; }, []);
-  const [tab, sub, third, slow] = route;
+  const [tab, sub, third, slow, extra] = route, daily = tab === 'play' && third === 'daily' ? +slow : undefined, bars = tab === 'play' && third === 'bars' ? /^(\d+)-(\d+)$/.exec(slow ?? '') : null;
   const song = tab === 'play' && sub ? findSong(sub) : undefined;
   const step = stepOf((tab === 'play' ? third : tab === 'lessons' ? sub : '') ?? '');
   const play = useCallback((s: Song) => go(`play/${encodeURIComponent(s.id)}`), [go]);
   const onFigures = useCallback((ids: string[]) => setBoxes((b) => [...new Set([...b, ...ids])]), []);
-  const exit = useCallback(() => go(step ? 'lessons' : song?.kind === 'drill' ? 'training' : 'songs'), [go, song, step]);
+  const exit = useCallback(() => go(step ? 'lessons' : daily !== undefined ? 'daily' : bars ? 'home/progress' : song?.kind === 'drill' ? 'training' : 'songs'), [go, song, step, route]);
   const active = Math.max(0, TABS.findIndex(([id]) => id === tab));
 
   useEffect(() => {
@@ -73,7 +75,7 @@ export function App() {
   return (
     <div className="app" onDragOver={(e) => { if (!song && !add && !shop && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.target === e.currentTarget) setOver(false); }}
       onDrop={(e) => { setOver(false); if (song || add || shop) return; e.preventDefault(); const fs = [...e.dataTransfer.files], f = fs[0]; if (f && (f.type.startsWith('image/') || isPack(f))) void addPeople(fs).then((id) => { setGuest(id); go('figures'); }).catch((x: Error) => toast(x.message)); else if (f) setAdd({ file: f }); }}>
-      {song ? <Play key={route.join('/')} song={song} lesson={step} slow={!!step && slow === 'slow'} go={go} onExit={exit} onFigures={onFigures} shop={openShop} /> : <>
+      {song ? <Play key={route.join('/')} song={song} lesson={step} daily={daily} listen={extra === 'mic'} bars={bars ? [+bars[1], +bars[2]] : undefined} slow={!!step && slow === 'slow'} go={go} onExit={exit} onFigures={onFigures} shop={openShop} /> : <>
         <header className="top">
           <a className="logo" href="#/home">{p.look.home.title || 'Guitar Player'}</a>
           <nav className="switch" aria-label="Main" style={{ '--i': active } as React.CSSProperties}>
@@ -81,17 +83,17 @@ export function App() {
             {TABS.map(([id, name], i) => <a key={id} href={`#/${id}`} aria-current={i === active ? 'page' : undefined} onClick={() => sfx.tab(i)}>{name}{id === 'figures' && p.unseen.length > 0 && <i className="new" />}</a>)}
           </nav>
           <div className="stats">
-            <span title={`${streak ? `${streak} days in a row` : 'Play a song to start a streak'}. ${Math.floor(playedToday(p) / 60)} of ${p.look.practice.goal} minutes today.`} className={p.streak.last === today() ? 'hot' : ''}><i className="ring" style={{ '--g': goal } as React.CSSProperties}><Icon n="flame" /></i>{streak}<span className="sr"> day streak</span></span>
+            <a href="#/home/progress" title={`My progress. ${streak ? `${streak} days in a row` : 'Play a song to start a streak'}. ${Math.floor(playedToday(p) / 60)} of ${p.look.practice.goal} minutes today.`} className={p.streak.last === today() ? 'hot' : ''}><i className="ring" style={{ '--g': goal } as React.CSSProperties}><Icon n="flame" /></i>{streak}<span className="sr"> day streak. My progress</span></a>
             <span title="Picks"><Icon n="pick" />{p.picks}<span className="sr"> picks</span></span>
             <span className="lvl" title={`${rankOf(lv.level)}. ${lv.into} of ${lv.need} XP to level ${lv.level + 1}`}><b style={{ '--k': `${(lv.into / lv.need) * 100}%` } as React.CSSProperties}><span className="sr">Level </span>{lv.level}</b></span>
             <button className="round cog" onClick={() => openShop()} aria-label="Customize" title="Customize"><Icon n="gear" /></button>
           </div>
         </header>
-        {active === 0 && <Home play={play} go={go} onFigures={onFigures} shop={openShop} />}
+        {active === 0 && (tab === 'daily' ? <Daily key={sub ?? ''} step={sub ? +sub || 0 : null} go={go} onFigures={onFigures} /> : sub === 'progress' ? <ProgressPage go={go} /> : <Home play={play} go={go} onFigures={onFigures} shop={openShop} />)}
         {active === 1 && (step ? <Lesson key={step.id} step={step} go={go} onFigures={onFigures} /> : <Lessons go={go} />)}
         {active === 2 && <Songs play={play} add={(a) => setAdd(a ?? {})} />}
         {active === 3 && <Favorites play={play} go={go} />}
-        {active === 4 && <Training key={sub} play={play} tool={(sub as Tool) || null} setTool={(t) => go(t ? `training/${t}` : 'training')} onFigures={onFigures} />}
+        {active === 4 && <Training key={sub} play={play} tool={(sub as Tool) || null} move={third} go={go} setTool={(t) => go(t ? `training/${t}` : 'training')} onFigures={onFigures} />}
         {active === 5 && <Figures onFigures={onFigures} shop={openShop} dropped={guest} />}
       </>}
       {add && <AddSong start={add} close={() => setAdd(null)} play={play} onFigures={onFigures} />}

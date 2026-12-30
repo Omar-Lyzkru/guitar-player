@@ -183,6 +183,12 @@ const drills: Song[] = [
     tex: strumTex(['G', 'G', 'C', 'C', 'D', 'D', 'G', 'G', 'Em', 'C', 'G', 'D', 'Em', 'C', 'D', 'G'], { title: 'G, C, D strumming', bpm: 80 }) }),
   drill({ id: 'd-hammer', title: 'Hammer-ons and pull-offs', level: 3, bpm: 72, style: 'Technique', tip: 'Pick the first note only. The left hand makes the second.',
     tex: header({ title: 'Hammer-ons and pull-offs', bpm: 72 }) + [3, 2, 1].map((s) => `5.${s}{h}.8 7.${s}.8 5.${s}{h}.8 7.${s}.8 7.${s}{h}.8 5.${s}.8 7.${s}{h}.8 5.${s}.8`).join(' | ') + ' | 5.3.1' }),
+  drill({ id: 'd-slide', title: 'Slides', level: 2, bpm: 72, style: 'Technique', tip: 'Pick once and keep pressing while the finger travels.',
+    tex: header({ title: 'Slides', bpm: 72 }) + [3, 2, 1].map((s) => `5.${s}{sl}.4 7.${s}.4 5.${s}{sl}.4 9.${s}.4 | 9.${s}{sl}.4 7.${s}.4 7.${s}{sl}.4 5.${s}.4`).join(' | ') + ' | 5.3.1' }),
+  drill({ id: 'd-bend', title: 'Bend and match', level: 4, bpm: 66, style: 'Technique', tip: 'Play the target note first, then bend until yours sounds the same.',
+    tex: header({ title: 'Bend and match', bpm: 66 }) + '9.3.2 7.3{b (0 4)}.2 | 9.3.2 7.3{b (0 4)}.2 | 9.2.2 8.2{b (0 2)}.2 | 9.2.2 8.2{b (0 2)}.2 | 10.2.2 8.2{b (0 4)}.2 | 10.2.2 8.2{b (0 4)}.2 | 7.3{b (0 4)}.2 5.3.2 | 7.4{v}.1' }),
+  drill({ id: 'd-chug', title: 'Palm-muted chugs', level: 2, bpm: 84, style: 'Technique', tip: 'Side of the hand on the bridge. Lift it only for the chords.',
+    tex: header({ title: 'Palm-muted chugs', bpm: 84, program: 29 }) + ['6', '6', '5', '6'].flatMap((s) => [`${`0.${s}{pm}.8 `.repeat(8).trim()}`, `${`0.${s}{pm}.8 `.repeat(6).trim()} ${s === '6' ? '(0.6 2.5)' : '(0.5 2.4)'}.4`]).join(' | ') + ' | (0.6 2.5).1' }),
   drill({ id: 'd-barre', title: 'F and Bm barre chords', level: 4, bpm: 60, style: 'Chords', tip: 'Roll the index finger slightly onto its side, close to the fret.',
     tex: strumTex(['F', 'F', 'C', 'F', 'Bm', 'Bm', 'G', 'Bm'], { title: 'F and Bm barre chords', bpm: 60 }, 'down') }),
 ];
@@ -251,6 +257,9 @@ Oh when the sun refuse to shine
 Oh Lord, I want to be in that number
           G        D         G
 When the sun refuse to shine` },
+  les('l-lead', 'Back Porch Lead', 80, 'Slow it down until every trick speaks, then bring it back up.',
+    header({ title: 'Back Porch Lead', bpm: 80 }) + ['5.4{h}.8 7.4.8 5.3.8 7.3.8 5.2{v}.2', '8.2.8 5.2.8 7.3{b (0 4)}.2 5.3.4', '0.5{pm}.8 0.5{pm}.8 0.5{pm}.8 0.5{pm}.8 5.3{h}.8 7.3.8 5.2.4', '5.3{sl}.8 7.3.8 5.3.4 7.4.2',
+      '5.4{h}.8 7.4.8 5.3.8 7.3.8 8.2{v}.2', '8.2{h}.8 5.2.8 8.2{h}.8 5.2.8 7.3{b (0 4)}.2', '0.6{pm}.8 0.6{pm}.8 3.6{pm}.8 0.6{pm}.8 5.5{h}.8 7.5.8 5.4.4', '7.4{v}.1'].join(' | ')),
 ];
 
 export const SONGBOOK: Song[] = [...melodies, ...written].sort((a, b) => a.level - b.level);

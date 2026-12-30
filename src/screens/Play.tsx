@@ -9,19 +9,21 @@ import { bump, FIGURES, finishSong, starsFor, type Reward } from '../lib/game.ts
 import { barScores, Judge, worstBars } from '../lib/judge.ts';
 import { passStep, shortOf, type Passed, type Step } from '../lib/path.ts';
 import { Prize, wonTitle } from './Lessons.tsx';
+import { barList, faults, log, say, type Fault } from '../lib/coach.ts';
+import { DailyBar } from './Daily.tsx';
 import { mic, micError } from '../lib/mic.ts';
 import { TUNING } from '../lib/music.ts';
 import { Player } from '../lib/player.ts';
 import type { Song } from '../lib/songs.ts';
-import { getProgress, setProgress, setSettings, useProgress } from '../lib/store.ts';
+import { getProgress, setSettings, toggleFav, useProgress } from '../lib/store.ts';
 
-type Result = { reward: Reward; acc: number | null; combo: number; timing: number | null; weak: [number, number] | null; waited: boolean; /** Why a lesson isn’t finished yet */ short: string | null; passed: Passed | null | undefined };
+type Result = { reward: Reward; acc: number | null; combo: number; timing: number | null; weak: [number, number] | null; faults: Fault[]; waited: boolean; /** Why a lesson isn’t finished yet */ short: string | null; passed: Passed | null | undefined };
 type View = 'highway' | 'tab' | 'words';
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
 const SLACK: Record<string, number> = { easy: 1.6, normal: 1, strict: 0.6 };
 
-export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song: Song; /** The lesson step this run is for */ lesson?: Step; slow?: boolean; go: (to: string) => void; onExit: () => void; onFigures: (ids: string[]) => void; shop: (tab: 'stage') => void }) {
+export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFigures, shop }: { song: Song; /** The lesson step this run is for */ lesson?: Step; /** Which part of the ten-minute practice this is */ daily?: number; /** Turn the mic on right away */ listen?: boolean; /** Work on just these */ bars?: [number, number]; slow?: boolean; go: (to: string) => void; onExit: () => void; onFigures: (ids: string[]) => void; shop: (tab: 'stage') => void }) {
   const p = useProgress(), look = p.look, o = look.notes, pr = look.practice, scene = useScene();
   const host = useRef<HTMLDivElement>(null);
   const [, redraw] = useReducer((x: number) => x + 1, 0);
@@ -35,6 +37,9 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
   const [hud, setHud] = useState({ combo: 0, acc: 0, any: false });
   const [scores, setScores] = useState<(number | null)[]>([]);
   const [climb, setClimb] = useState(false);
+  /** The latest mistake, shown for a moment */
+  const [slip, setSlip] = useState<{ text: string; got: NeckDot | null; n: number } | null>(null);
+  const part = daily === undefined ? undefined : p.plan?.parts[daily], timeUp = useRef(false);
   const [result, setResult] = useState<Result | null>(null);
   const level = useRef<HTMLElement>(null);
   const head = useRef<HTMLElement>(null);
@@ -58,8 +63,15 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
       setScores(player.bars.map(() => null));
       player.countIn = first.practice.count; player.metronome = first.practice.metro; player.waiting = lesson ? !!slow : first.practice.wait;
       player.setSpeed((lesson?.kind === 'play' ? lesson.speed : first.practice.speed) / 100);
+      if (bars || (part && part.kind !== 'song')) {
+        const all: [number, number] = [0, player.bars.length - 1], b = bars ?? part!.bars;
+        player.waiting = false;
+        player.setLoop(b && b[1] < player.bars.length ? b : all);
+        player.setSpeed(0.6); setClimb(true);
+        player.seek(player.bars[player.loop![0]].start);
+      }
       setState('ready');
-      if (first.practice.mic) void toggleMic();
+      if (first.practice.mic || listen) void toggleMic();
     }).catch((e) => { if (!gone) setState((e as Error).message); });
     return () => { gone = true; settle(); player.destroy(); mic.stop(); };
   }, [player]);
@@ -81,7 +93,18 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
     if (got.figures.length) onFigures(got.figures);
   }, [onFigures]);
 
-  const restartScore = () => { judge.current = newJudge(); setHud({ combo: 0, acc: 0, any: false }); setScores(player.bars.map(() => null)); live.current.bars.clear(); };
+  const seenSlip = useRef(0), slipTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const tell = (i: number, s: ReturnType<Judge['wrongNow']>, ms: number) => {
+    const g = player.groups[i], text = s ? say(s, g.chord ? g : { ...g, chord: player.groups.slice(0, i + 1).findLast((x) => x.chord)?.chord }, player.tuning) : '';
+    // In a fast passage, leave each message up long enough to read.
+    if (!text || performance.now() - seenSlip.current < 900) return;
+    seenSlip.current = performance.now();
+    setSlip({ text, got: s!.kind === 'note' && s!.spot ? { ...s!.spot, state: 'bad' } : null, n: seenSlip.current });
+    clearTimeout(slipTimer.current); slipTimer.current = setTimeout(() => setSlip(null), ms);
+  };
+  useEffect(() => () => clearTimeout(slipTimer.current), []);
+
+  const restartScore = () => { setSlip(null); judge.current = newJudge(); setHud({ combo: 0, acc: 0, any: false }); setScores(player.bars.map(() => null)); live.current.bars.clear(); };
 
   // ------------------------------------------------------------- end of song, end of loop
   player.onEnd = () => {
@@ -93,6 +116,8 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
     const s = barScores(player.groups, j.verdict, player.bars.length);
     // Start the next song with the delay learned in this one.
     if (j.hits >= 12 && Math.abs(j.lag) > 0.005) { const { micLatency } = getProgress().settings; setSettings({ micLatency: Math.max(0, Math.min(500, Math.round(micLatency + j.lag * 1000))) }); }
+    const weak = scored ? worstBars(s) : null, wa = weak && [s[weak[0]], s[weak[1]]].filter((x): x is number => x !== null);
+    if (!player.waiting) log({ k: 'song', id: song.id, acc, speed: player.speed, ...(weak && wa?.length ? { weak: [weak[0], weak[1], wa.reduce((x, y) => x + y) / wa.length] as [number, number, number] } : {}) });
     const mid = [...j.timing].sort((a, b) => a - b)[Math.floor(j.timing.length / 2)];
     const seconds = l.seconds;
     settle();
@@ -100,7 +125,7 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
     if (scored) setScores(s);
     const short = lesson ? shortOf(lesson, { acc, speed: player.speed, waited: player.waiting }) : null, passed = lesson && !short ? passStep(lesson.id) : null;
     if (passed) reward.figures = [...reward.figures, ...passed.figures];
-    setResult({ short, passed, reward, acc, combo: j.bestCombo, timing: scored && mid !== undefined ? mid : null, weak: scored ? worstBars(s) : null, waited: player.waiting });
+    setResult({ short, passed, reward, acc, combo: j.bestCombo, timing: scored && mid !== undefined ? mid : null, weak, faults: scored ? faults(j, player.groups, player.tuning) : [], waited: player.waiting });
     sfx.win();
   };
   player.onLoop = () => {
@@ -110,6 +135,8 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
     const h = j.hits - l.loopFrom[0], m = j.misses - l.loopFrom[1];
     const acc = h + m ? h / (h + m) : null;
     if (l.micOn) setScores(barScores(player.groups, j.verdict, player.bars.length));
+    if (l.micOn && acc !== null && !player.waiting && b - a < player.bars.length - 1) log({ k: 'bars', id: song.id, from: a, to: b, acc, speed: player.speed });
+    if (timeUp.current && daily !== undefined) { player.pause(); go(`daily/${daily + 1}`); return; }
     j.rewind(player.bars[a].start, player.bars[b].end, mic.frame.attacks);
     l.loopFrom = [j.hits, j.misses];
     if (l.climb && player.speed < 1 && !player.waiting && (!l.micOn || (acc ?? 0) >= pr.pass / 100)) {
@@ -137,12 +164,13 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
         const b = player.bars.findIndex((x) => player.time < x.end);
         if (b >= 0 && b !== bar) { bar = b; l.bars.add(b); }
         if (player.waiting) {
-          if (heard.some((f) => player.holding && j.waitFor(player.cursor, f))) { l.hits++; player.advance(false); setHud({ combo: j.combo, acc: 1, any: true }); }
+          if (heard.some((f) => player.holding && j.waitFor(player.cursor, f))) { l.hits++; player.advance(false); setHud({ combo: j.combo, acc: 1, any: true }); setSlip(null); }
+          else if (player.holding && heard.length) { const s = j.wrongNow(player.cursor); if (s) tell(player.cursor, s, 4000); }
         } else if (l.micOn) {
           const t = player.time - (getProgress().settings.micLatency / 1000) * player.speed;
           let news = false;
           // Each sound is judged at the moment it was made, not at the moment this ran.
-          for (const f of heard) { const got = j.feed(t - ((performance.now() - f.at) / 1000) * player.speed, player.speed, f); l.hits += got.hit.length; news ||= !!(got.hit.length + got.miss.length); }
+          for (const f of heard) { const got = j.feed(t - ((performance.now() - f.at) / 1000) * player.speed, player.speed, f); l.hits += got.hit.length; news ||= !!(got.hit.length + got.miss.length); for (const i of got.miss) tell(i, j.slips[i], 2600); }
           if (!heard.length) news = !!j.feed(t, player.speed, null).miss.length;
           if (news) setHud({ combo: j.combo, acc: j.accuracy, any: true });
         }
@@ -204,6 +232,7 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
     return { from, to: Math.max(from + 7, hi + 1) };
   }, [groups, state]);
   const dots: NeckDot[] = [
+    ...(slip?.got && !now?.notes.some((n) => n.string === slip.got!.string && n.fret === slip.got!.fret) ? [slip.got] : []),
     ...(next?.notes.filter((n) => !now?.notes.some((m) => m.string === n.string && m.fret === n.fret)).map((n) => ({ ...n, state: 'next' as const })) ?? []),
     ...(now?.notes.map((n) => ({ ...n, state: judge.current?.verdict[at] === 'hit' ? ('good' as const) : ('now' as const) })) ?? []),
   ];
@@ -233,9 +262,10 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
           {song.sheet && <button aria-pressed={view === 'words'} onClick={() => setView('words')}>Words</button>}
         </div>
         <button className="round dark" onClick={() => { player.pause(); shop('stage'); }} aria-label="Customize" title="Customize"><Icon n="gear" /></button>
-        <button className="round dark" aria-pressed={fav} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'} onClick={() => setProgress((q) => ({ favs: fav ? q.favs.filter((x) => x !== song.id) : [song.id, ...q.favs] }))}><Icon n="heart" fill={fav} /></button>
+        <button className="round dark" aria-pressed={fav} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleFav(song.id)}><Icon n="heart" fill={fav} /></button>
       </header>
 
+      {part && <DailyBar part={part} i={daily!} ready={ready} onTime={() => { timeUp.current = part.kind !== 'song'; }} go={go} />}
       <section className={`stage v-${view}`}>
         {state === 'loading' && <p className="stage-msg">Setting up the stage…</p>}
         {state !== 'loading' && !ready && <div className="stage-msg"><p>{state}</p><button className="btn" onClick={onExit}>Go back</button></div>}
@@ -244,6 +274,7 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
         <div className="score-view" aria-hidden={view !== 'tab'}><div ref={host} /></div>
         {view === 'words' && <pre className="words">{song.sheet}</pre>}
         {ready && o.hud && hud.any && view === 'highway' && <div className={`hud${o.reverse ? ' left' : ''}`}><strong key={hud.combo}>{hud.combo}</strong><span>in a row</span>{!player.waiting && <><Stars n={starsFor(hud.acc)} size={22} /><span>{pct(hud.acc)}</span></>}</div>}
+        {ready && slip && <p className="slip" key={slip.n} role="status">{slip.text}</p>}
         {ready && player.counting && <p className="count">Get ready…</p>}
         {ready && player.holding && <div className="hold"><span>{micOn ? 'Play this one' : 'Find it, play it, then'}</span>{!micOn && <button className="btn small" onClick={gotIt}>Got it <kbd>{pr.key_got}</kbd></button>}</div>}
       </section>
@@ -293,7 +324,7 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
         {song.tip && !micMsg && !micOn && <p className="hint">{song.tip}</p>}
       </footer>
 
-      {result && <Results song={song} r={result} go={go} close={() => setResult(null)} exit={onExit}
+      {result && <Results song={song} r={result} go={go} next={part ? () => go(`daily/${daily! + 1}`) : undefined} close={() => setResult(null)} exit={onExit}
         again={() => { setResult(null); if (result.short && lesson?.kind === 'play') { if (player.waiting) player.setWaiting(false); player.setSpeed(Math.max(player.speed, lesson.speed / 100)); } restartScore(); player.seek(0); player.play(); }}
         fix={(w) => { setResult(null); restartScore(); player.setLoop(w); player.setSpeed(0.6); setClimb(true); player.seek(player.bars[w[0]].start); }}
         figures={onFigures} />}
@@ -301,7 +332,7 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
   );
 }
 
-function Results({ song, r, go, again, fix, exit, close, figures }: { song: Song; r: Result; go: (to: string) => void; again: () => void; fix: (w: [number, number]) => void; exit: () => void; close: () => void; figures: (ids: string[]) => void }) {
+function Results({ song, r, go, next, again, fix, exit, close, figures }: { song: Song; r: Result; go: (to: string) => void; /** The ten-minute practice goes on */ next?: () => void; again: () => void; fix: (w: [number, number]) => void; exit: () => void; close: () => void; figures: (ids: string[]) => void }) {
   const done = (f: () => void) => () => { f(); if (r.reward.figures.length) figures(r.reward.figures); };
   const ms = r.timing === null ? null : Math.round(r.timing * 1000);
   return (
@@ -311,6 +342,7 @@ function Results({ song, r, go, again, fix, exit, close, figures }: { song: Song
         {r.acc !== null && <><Stars n={r.reward.stars} size={54} />
           <dl className="facts"><div><dt>Right notes</dt><dd>{pct(r.acc)}</dd></div><div><dt>Best run</dt><dd>{r.combo}</dd></div>
             {ms !== null && <div><dt>Timing</dt><dd>{Math.abs(ms) < 25 ? 'On the beat' : `${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`}</dd></div>}</dl></>}
+        {r.faults.length > 0 && <div className="faults"><h3>What to fix</h3><ul>{r.faults.map((f) => <li key={f.text}><b>{f.text}</b><span>{f.count > 1 ? `${f.count} times. ` : ''}{barList(f.bars)}</span></li>)}</ul></div>}
         {r.passed && <Prize won={r.passed} />}
         {r.short ? <p><b>{r.short}</b></p> : r.acc === null && <p>{r.waited ? 'Every note found. Now try it without waiting.' : r.passed?.first ? 'Turn on the mic next time to get stars for it.' : `Turn on the mic next time and the app will score ${song.title} for you.`}</p>}
         <ul className="loot">
@@ -320,9 +352,10 @@ function Results({ song, r, go, again, fix, exit, close, figures }: { song: Song
           {r.reward.figures.length > 0 && <li>New cat waiting</li>}
         </ul>
         <div className="row">
-          {r.passed?.next && <button className="btn" onClick={done(() => go(`lessons/${r.passed!.next!.id}`))}>Next: {r.passed.next.title}</button>}
-          {r.weak && !r.passed && <button className="btn" onClick={() => fix(r.weak!)}>Practice bars {r.weak[0] + 1}–{r.weak[1] + 1}</button>}
-          <button className={r.weak || r.passed?.next ? 'btn ghost' : 'btn'} onClick={again}>Play again</button>
+          {next && <button className="btn" onClick={done(next)}>Finish practice</button>}
+          {!next && r.passed?.next && <button className="btn" onClick={done(() => go(`lessons/${r.passed!.next!.id}`))}>Next: {r.passed.next.title}</button>}
+          {r.weak && !r.passed && <button className={next ? 'btn ghost' : 'btn'} onClick={() => fix(r.weak!)}>Practice bars {r.weak[0] + 1}–{r.weak[1] + 1}</button>}
+          <button className={r.weak || r.passed?.next || next ? 'btn ghost' : 'btn'} onClick={again}>Play again</button>
           <button className="btn ghost" onClick={done(exit)}>Done</button>
         </div>
       </div>

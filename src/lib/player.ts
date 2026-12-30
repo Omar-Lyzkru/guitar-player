@@ -5,7 +5,7 @@
 import type * as AT from '@coderline/alphatab';
 import { assignFingers, assignFrets } from './music.ts';
 import { audio, click, pluck, strum } from './audio.ts';
-import type { Group } from './judge.ts';
+import type { Group, StageNote } from './judge.ts';
 import type { Song } from './songs.ts';
 
 declare global { interface Window { alphaTab: typeof AT } }
@@ -48,6 +48,16 @@ export type Bar = { start: number; end: number; startTick: number; endTick: numb
 type Beat = { t: number; first: boolean };
 export type TrackInfo = { index: number; name: string };
 type Mode = 'synth' | 'audio' | 'wait';
+
+/** How this note is played, if it isn't simply picked. */
+function trickOf(n: AT.model.Note): Pick<StageNote, 'trick' | 'bend'> {
+  const from = n.hammerPullOrigin;
+  if (from) return { trick: n.fret < from.fret ? 'p' : 'h' };
+  if (n.slideOrigin) return { trick: 's' };
+  if (n.hasBend) { const top = Math.max(...n.bendPoints!.map((b) => b.value)) / 2; if (top >= 0.5) return { trick: 'b', bend: top }; }
+  if (n.isPalmMute) return { trick: 'm' };
+  return n.vibrato || n.beat.vibrato ? { trick: 'v' } : {};
+}
 
 export class Player {
   groups: Group[] = [];
@@ -230,8 +240,8 @@ export class Player {
         const before = this.groups.at(-1);
         for (const n of beat.notes) if (n.isTieDestination && before) before.dur = Math.max(before.dur, t + dur - before.t);
         if (!notes.length) continue;
-        const list = staff.isStringed
-          ? notes.map((n) => ({ string: strings - n.string + 1, fret: n.fret, midi: n.realValue + this.capo, finger: 0 }))
+        const list: StageNote[] = staff.isStringed
+          ? notes.map((n) => ({ string: strings - n.string + 1, fret: n.fret, midi: n.realValue + this.capo, finger: 0, ...trickOf(n) }))
           : assignFrets(notes.map((n) => ({ start: 0, dur: 1, midi: n.realValue }))).map((n) => ({ string: n.string, fret: n.fret, midi: n.midi + this.capo, finger: 0 }));
         const same = this.groups.find((g) => g.tick === tick);
         if (same) same.notes.push(...list.filter((n) => !same.notes.some((x) => x.string === n.string)));

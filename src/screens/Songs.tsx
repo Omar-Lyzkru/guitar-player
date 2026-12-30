@@ -6,12 +6,12 @@ import { COVERS } from '../lib/covers.ts';
 import { editSong, removeSong, savePic, saveSong, useSongs } from '../lib/library.ts';
 import { fetchTune, searchTracks, searchTunes, tabSites, type Track, type Tune } from '../lib/online.ts';
 import type { Song } from '../lib/songs.ts';
-import { setProgress, useProgress } from '../lib/store.ts';
+import { mark, setProgress, toggleFav, useProgress } from '../lib/store.ts';
 import type { AddStart } from './AddSong.tsx';
 
 export function Fav({ id }: { id: string }) {
   const on = useProgress().favs.includes(id);
-  return <button className={`round heart${on ? ' on' : ''}`} aria-pressed={on} aria-label={on ? 'Remove from favorites' : 'Add to favorites'} onClick={(e) => { e.stopPropagation(); setProgress((p) => ({ favs: on ? p.favs.filter((x) => x !== id) : [id, ...p.favs] })); }}><Icon n="heart" fill={on} /></button>;
+  return <button className={`round heart${on ? ' on' : ''}`} aria-pressed={on} aria-label={on ? 'Remove from favorites' : 'Add to favorites'} onClick={(e) => { e.stopPropagation(); toggleFav(id); }}><Icon n="heart" fill={on} /></button>;
 }
 
 export function SongCard({ song, play }: { song: Song; play: (s: Song) => void }) {
@@ -37,7 +37,7 @@ function Row({ song, play }: { song: Song; play: (s: Song) => void }) {
         <span className="song-best">{b ? <><Stars n={b.stars} size={16} /> {Math.round(b.acc * 100)}%</> : n ? `Played ${n}×` : ''}</span>
       </button>
       {song.source !== 'songbook' && (sure
-        ? <button className="btn small" onClick={() => { void removeSong(song.id); setProgress((q) => ({ favs: q.favs.filter((x) => x !== song.id) })); }} onBlur={() => setSure(false)}>Delete it?</button>
+        ? <button className="btn small" onClick={() => { void removeSong(song.id); setProgress((q) => ({ favs: q.favs.filter((x) => x !== song.id), ...mark(`song:${song.id}`, false) })); }} onBlur={() => setSure(false)}>Delete it?</button>
         : <button className="round" aria-label={`Delete ${song.title}`} onClick={() => setSure(true)}><Icon n="trash" /></button>)}
       <button className="round edit" aria-label={`Change cover and details for ${song.title}`} title="Cover and details" onClick={() => setEdit(true)}><Icon n="edit" /></button>
       <Fav id={song.id} />

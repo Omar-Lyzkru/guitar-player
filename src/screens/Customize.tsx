@@ -7,7 +7,8 @@ import { LiveGuitar, usePic, useScene } from '../components/View3D.tsx';
 import { loadFonts } from '../lib/apply.ts';
 import { audio, click, pluck, riff, sfx } from '../lib/audio.ts';
 import type { Judge } from '../lib/judge.ts';
-import { exportBackup, importBackup, refresh, savePerson, savePic } from '../lib/library.ts';
+import { closeJoin, joinWith, openJoin, waitForOther } from '../lib/join.ts';
+import { arrivedText, exportBackup, readBackup, savePerson, savePic, takeIn } from '../lib/library.ts';
 import { applyPart, controls, DEFAULT, fromCode, mix, PRESETS, SECTIONS, shuffle, toCode, type Control, type GuitarSpec, type Look, type Sec } from '../lib/look.ts';
 import { mic, Mic, micError } from '../lib/mic.ts';
 import { TUNING } from '../lib/music.ts';
@@ -168,15 +169,38 @@ function Setup({ close }: { close: () => void }) {
     }, 600 * 9 + 600);
   };
   const save = async () => { const url = URL.createObjectURL(await exportBackup(getProgress())); Object.assign(document.createElement('a'), { href: url, download: `guitar-player-${today()}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); };
-  const load = async (f: File) => { setErr(''); try { setProgress(await importBackup(f)); refresh(); toast('Backup loaded. Everything is back.'); close(); } catch (e) { setErr((e as Error).message); } };
+  const load = async (f: File) => { setErr(''); try { toast(arrivedText(await takeIn(await readBackup(await f.text())))); close(); } catch (e) { setErr((e as Error).message); } };
   return <>
     <fieldset><legend>Microphone</legend>
       <label className="field">Listen with<select id="mic-device" value={s.micDevice} onChange={(e) => setSettings({ micDevice: e.target.value })}><option value="">Computer’s default</option>{mics.filter((m) => m.deviceId && m.deviceId !== 'default').map((m, i) => <option key={m.deviceId} value={m.deviceId}>{m.label || `Microphone ${i + 1}`}</option>)}</select></label>
       <div className="row end"><label className="field short">Mic delay (ms)<input id="mic-delay" type="number" min="0" max="500" value={s.micLatency} onChange={(e) => setSettings({ micLatency: Math.max(0, Math.min(500, +e.target.value || 0)) })} /></label><button className="btn" onClick={calibrate} disabled={cal.startsWith('Listening')}>Measure it</button></div>
       <p className="small" role="status">{cal || 'The app learns this while you play. To set it right away, measure it with speakers on, not headphones.'}</p>
       <div className="ctl"><label className="switcher" htmlFor="headphones"><span>I use headphones</span><input id="headphones" type="checkbox" role="switch" checked={s.headphones} onChange={(e) => setSettings({ headphones: e.target.checked })} /></label><p className="small">Keeps the app’s guitar playing while the mic listens.</p></div></fieldset>
-    <fieldset><legend>Move to another computer</legend><p>Songs, progress, looks and photos live in this browser. Save a backup here, then load it on the other machine.</p>
-      <div className="row"><button className="btn" onClick={save}>Save a backup</button><label className="btn ghost">Load a backup<input type="file" accept=".json" className="sr" onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = ''; }} /></label></div></fieldset>
+    <Join close={close} />
+    <fieldset><legend>Backup file</legend><p>The same thing without Wi-Fi: save a file here and load it on the other computer. Loading adds to what’s there.</p>
+      <div className="row"><button className="btn ghost" onClick={save}>Save a backup</button><label className="btn ghost">Load a backup<input type="file" accept=".json" className="sr" onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = ''; }} /></label></div></fieldset>
     {err && <p className="err" role="alert">{err}</p>}
   </>;
+}
+
+/** Puts two computers' songs and progress together over the home network. */
+function Join({ close }: { close: () => void }) {
+  const [codes, setCodes] = useState<string[] | null>(null), [typing, setTyping] = useState(false), [code, setCode] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const stop = useRef(false);
+  useEffect(() => () => { stop.current = true; void closeJoin(); }, []);
+  const show = async () => {
+    setErr(''); setBusy(true); stop.current = false;
+    try { setCodes(await openJoin()); setBusy(false); const got = await waitForOther(() => stop.current); if (got) { toast(arrivedText(got)); close(); } } catch (e) { if (!stop.current) { setErr((e as Error).message); setCodes(null); } }
+    setBusy(false);
+  };
+  const send = async (e: React.FormEvent) => { e.preventDefault(); setErr(''); setBusy(true); try { toast(arrivedText(await joinWith(code))); close(); } catch (x) { setErr((x as Error).message); } setBusy(false); };
+  return (
+    <fieldset><legend>Join my other computer</legend><p>Puts the songs and progress of both computers together, on both. They need to be on the same home Wi-Fi with Guitar Player open.</p>
+      {codes ? <div className="join"><p>On the other computer, open this same page, press <b>Type a code</b>, and enter:</p><p className="join-code">{codes[0]}</p>
+        {codes.length > 1 && <p className="small">Doesn’t connect? Try {codes.slice(1).join(' or ')}.</p>}<p className="small" role="status">Waiting for the other computer. The code works once, for 10 minutes.</p>
+        <button className="link" onClick={() => { stop.current = true; void closeJoin(); setCodes(null); }}>Cancel</button></div>
+        : typing ? <form className="row end" onSubmit={send}><label className="field">Code from the other computer<input id="join-code" autoFocus autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} /></label><button className="btn" disabled={busy || code.replace(/[^0-9A-Z]/g, '').length < 12}>{busy ? 'Joining…' : 'Join'}</button><button type="button" className="link" onClick={() => setTyping(false)}>Back</button></form>
+          : <div className="row"><button className="btn" onClick={show} disabled={busy}>Show a code</button><button className="btn ghost" onClick={() => setTyping(true)}>Type a code</button></div>}
+      {err && <p className="err" role="alert">{err}</p>}</fieldset>
+  );
 }

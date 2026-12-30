@@ -6,7 +6,7 @@ import { sfx } from '../lib/audio.ts';
 import { CATS, LICENSE, SLEEVES, type Credit } from '../lib/cats.ts';
 import { buyFigure, FIGURES } from '../lib/game.ts';
 import { picURL, savePerson, savePic } from '../lib/library.ts';
-import { getProgress, setPart, setProgress, useProgress, type Mate } from '../lib/store.ts';
+import { getProgress, mark, setPart, setProgress, useProgress, type Mate } from '../lib/store.ts';
 
 /** A pack is one file with several characters in it, already cut out, and maybe a backdrop. Opening it puts them on stage. */
 type Packed = { id: string; name: string; type: string; data: string };
@@ -99,7 +99,7 @@ function MateTools({ mate, gone }: { mate: Mate; gone: () => void }) {
     <label className="switcher"><span>Cut out the background</span><input id="mate-cut" type="checkbox" role="switch" checked={mate.cut} onChange={(e) => void recut(e.target.checked)} /></label>
     <label className="switcher"><span>Face the other way</span><input id="mate-flip" type="checkbox" role="switch" checked={!!mate.flip} onChange={(e) => change({ flip: e.target.checked })} /></label>
     <label className="field">Size<input id="mate-size" type="range" min={60} max={130} step={5} value={mate.size ?? 100} onChange={(e) => change({ size: +e.target.value })} style={{ '--v': `${(((mate.size ?? 100) - 60) / 70) * 100}%` } as CSSProperties} /></label>
-    <button className="link" onClick={() => { if (!sure) { setSure(true); return; } setProgress((p) => ({ crew: p.crew.filter((c) => c.id !== mate.id), lineup: p.lineup.filter((x) => x !== mate.id), active: p.active === mate.id ? 'you' : p.active })); gone(); }}><Icon n="trash" size={18} />{sure ? 'Press again to remove' : 'Remove'}</button>
+    <button className="link" onClick={() => { if (!sure) { setSure(true); return; } setProgress((p) => ({ ...mark(`mate:${mate.id}`, false), crew: p.crew.filter((c) => c.id !== mate.id), lineup: p.lineup.filter((x) => x !== mate.id), active: p.active === mate.id ? 'you' : p.active })); gone(); }}><Icon n="trash" size={18} />{sure ? 'Press again to remove' : 'Remove'}</button>
   </>;
 }
 

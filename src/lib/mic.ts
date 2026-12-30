@@ -7,6 +7,8 @@ export type MicFrame = {
   at: number;
   level: number;
   pitch: Heard;
+  /** The pitch of a string that has almost died away. Too quiet to score a song by, fine for following one bend. */
+  faint?: Heard;
   chroma: Float32Array;
   /** The notes the newest pluck added, strongest first, without the strings that were already ringing */
   fresh: Voice[];
@@ -73,7 +75,8 @@ export class Mic {
     // A shorter window reacts sooner; low strings need the longer one.
     const quick = loud ? detectPitch(all.subarray(8192 - 2048), rate, 140) : null;
     const pitch = quick && quick.clarity > 0.9 ? quick : loud ? detectPitch(all.subarray(4096), rate) : null;
-    this.frame = { at: now, level, pitch, chroma, fresh, freshChroma, attacks, attackAt };
+    const faint = !loud && level > this.threshold * 0.2 ? detectPitch(all.subarray(4096), rate) : null;
+    this.frame = { at: now, level, pitch, faint, chroma, fresh, freshChroma, attacks, attackAt };
     this.recent = [...this.recent.slice(-15), this.frame];
     this.listeners.forEach((l) => l(this.frame));
   }

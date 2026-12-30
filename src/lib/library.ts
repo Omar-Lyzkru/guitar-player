@@ -1,6 +1,7 @@
 /** Songs you added, kept in the browser's database. */
 import { useSyncExternalStore } from 'react';
 import { DRILLS, LESSON_SONGS, SONGBOOK, type Song } from './songs.ts';
+import { mergeProgress } from './merge.ts';
 import { getProgress, setProgress, upgrade, type Edit, type Progress } from './store.ts';
 
 let mine: Song[] = [];
@@ -117,18 +118,32 @@ export async function exportBackup(progress: Progress): Promise<Blob> {
   const keep = usedPics(progress), all = (await run<Pic[]>('readonly', (s) => s.getAll(), 'pics').catch(() => [])).filter((p) => keep.has(p.id));
   const pics = await Promise.all(all.map(async (p) => ({ id: p.id, type: p.blob.type, data: await b64(p.blob) })));
   const songs = await Promise.all(mine.map(async (s) => ({ ...s, file: s.file && (await b64(s.file)), audio: s.audio && { type: s.audio.type, data: await b64(s.audio) } })));
-  return new Blob([JSON.stringify({ app: 'guitar-player', progress, songs, pics })], { type: 'application/json' });
+  return new Blob([JSON.stringify({ app: 'guitar-player', progress: { ...progress, savedAt: Date.now() }, songs, pics })], { type: 'application/json' });
 }
-export async function importBackup(file: File): Promise<Progress> {
+type Backup = { progress: Progress; songs: any[]; pics: any[] };
+export async function readBackup(text: string): Promise<Backup> {
   let d: any;
-  try { d = JSON.parse(await file.text()); } catch { d = null; }
+  try { d = JSON.parse(text); } catch { d = null; }
   if (d?.app !== 'guitar-player' || !Array.isArray(d.songs) || d.progress?.v !== 1) throw new Error('That isn’t a Guitar Player backup file.');
-  for (const s of d.songs) {
-    if (typeof s?.id !== 'string') continue;
-    await saveSong({ ...s, file: s.file ? bytes(s.file).buffer : undefined, audio: s.audio ? new Blob([bytes(s.audio.data)], { type: s.audio.type }) : undefined });
-  }
-  for (const p of Array.isArray(d.pics) ? d.pics : []) if (/^pic-\w+$/.test(p?.id) && /^image\/(webp|png|jpeg)$/.test(p.type)) { urls.delete(p.id); await run('readwrite', (s) => s.put({ id: p.id, blob: new Blob([bytes(p.data)], { type: p.type }) }), 'pics').catch(() => {}); }
-  return upgrade(d.progress);
+  // Backups from before computers had names: the same file gets the same name, so loading it twice adds nothing.
+  if (!d.progress.device) { let h = 7; for (let i = 0; i < text.length; i += 1 + (text.length >> 16)) h = (h * 31 + text.charCodeAt(i)) >>> 0; d.progress.device = `file${h.toString(36)}`; }
+  return { progress: upgrade(d.progress), songs: d.songs, pics: Array.isArray(d.pics) ? d.pics : [] };
 }
-/** After a backup is loaded, show its song names straight away. */
-export const refresh = changed;
+export type Arrived = { songs: number; minutes: number };
+/** Adds what another computer has to what's here. Nothing here is lost, and doing it twice changes nothing. */
+export async function takeIn(d: Backup): Promise<Arrived> {
+  const was = getProgress(), p = mergeProgress(was, d.progress), gone = (id: string, since = 0) => p.marks[`song:${id}`]?.on === false && p.marks[`song:${id}`].at > since;
+  let songs = 0;
+  for (const s of d.songs) {
+    if (typeof s?.id !== 'string' || gone(s.id, s.addedAt) || mine.some((x) => x.id === s.id)) continue;
+    // A recording is rebuilt from its bytes. Anything else in the file's place is left out.
+    await saveSong({ ...s, file: typeof s.file === 'string' ? bytes(s.file).buffer : undefined, audio: s.audio?.data ? new Blob([bytes(s.audio.data)], { type: String(s.audio.type) }) : undefined });
+    songs++;
+  }
+  for (const s of [...mine]) if (gone(s.id, s.addedAt)) await removeSong(s.id);
+  for (const x of d.pics) if (/^pic-\w+$/.test(x?.id) && /^image\/(webp|png|jpeg)$/.test(x.type)) { urls.delete(x.id); await run('readwrite', (s) => s.put({ id: x.id, blob: new Blob([bytes(x.data)], { type: x.type }) }), 'pics').catch(() => {}); }
+  setProgress(p);
+  changed();
+  return { songs, minutes: Math.round((p.stats.seconds - was.stats.seconds) / 60) };
+}
+export const arrivedText = (a: Arrived) => { const got = [a.songs && `${a.songs} ${a.songs === 1 ? 'song' : 'songs'}`, a.minutes > 0 && `${a.minutes} ${a.minutes === 1 ? 'minute' : 'minutes'} of practice`].filter(Boolean); return got.length ? `Added ${got.join(' and ')}.` : 'Everything already matched.'; };

@@ -1,5 +1,6 @@
 /** The lesson path: chapters, their steps, and what counts as finishing one. */
 import { checkUnlocks } from './game.ts';
+import { MOVE_GOAL, moveOf, type MoveId } from './moves.ts';
 import type { FretNote } from './music.ts';
 import { getProgress, setProgress, today, type Progress } from './store.ts';
 
@@ -15,6 +16,7 @@ export type Step = {
   | { kind: 'tune' }
   | { kind: 'changes'; set: number; need: number }
   | { kind: 'find'; need: number }
+  | { kind: 'move'; move: MoveId }
 );
 export type Chapter = { id: string; name: string; about: string; host: string; scene: string; steps: Step[] };
 
@@ -24,6 +26,7 @@ export const STEP_PICKS = 10, GIG_PICKS = 40;
 
 const play = (id: string, title: string, song: string, speed: number, cards: Card[]): Step => ({ id, title, kind: 'play', song, speed, cards, goal: speed === 100 ? 'Play it to the end at full speed.' : `Play it to the end at ${speed}% speed.` });
 const gig = (id: string, title: string, song: string, speed: number, cards: Card[]): Step => ({ ...play(id, title, song, speed, cards), gig: true } as Step);
+const trick = (move: MoveId, title: string, say: string): Step => { const m = moveOf(move)!; return { id: `do-${move}`, title: m.name, kind: 'move', move, goal: `Get ${MOVE_GOAL} clean ones.`, cards: [{ title, say, dots: [{ string: m.string, fret: m.fret, finger: m.fingers[0] }, ...(m.to !== m.fret ? [{ string: m.string, fret: m.to, finger: m.fingers[1] }] : [])] }] }; };
 const open = (...s: number[]) => s.map((string) => ({ string, fret: 0 }));
 
 export const CHAPTERS: Chapter[] = [
@@ -130,6 +133,15 @@ export const CHAPTERS: Chapter[] = [
     ]),
     gig('sun', 'House of the Rising Sun', 'rising-sun', 75, [
       { title: 'Headline show', say: 'Hold each chord and pick it apart, low string first. F is the hard one. If it buzzes, play only its four thinnest strings. When this works, you play guitar.', chords: ['Am', 'C', 'D', 'F', 'E'] },
+    ]),
+  ] },
+  { id: 'make-it-sing', name: 'Make it sing', about: 'Hammer-ons, slides, mutes and bends', host: 'goldie', scene: 'starhall', steps: [
+    trick('hammer', 'One pick, two notes', 'Pick fret 5, then drop your ring finger on fret 7 so hard that the string sounds again. It feels weak at first. A week of these and it won’t.'),
+    trick('slide', 'Glide', 'Pick once and drag the finger up the neck without letting go. Press as hard while you move as you did when you picked.'),
+    trick('mute', 'Chug', 'Rest the side of your picking hand on the bridge, just touching the strings. That’s the tight sound behind most rock riffs.'),
+    trick('half', 'Push the string', 'Bending is pushing a string until its note goes up. Use three fingers together and turn your wrist. Thin strings are easiest.'),
+    gig('lead', 'Back Porch Lead', 'l-lead', 70, [
+      { title: 'Everything at once', say: 'Labels over the notes tell you what to do: hammer, pull, slide, bend, mute. Miss a trick and keep going. A lead with a few rough edges still sounds like a lead.' },
     ]),
   ] },
 ];

@@ -97,6 +97,7 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
           <input type="file" className="sr" onChange={(e) => { const f = e.target.files?.[0]; if (f) void take(f); e.target.value = ''; }} />
           <b>Drop a file here, or click to choose</b><span>Guitar Pro, MusicXML, MIDI, text tab, MP3 or WAV</span>
         </label>
+        <p className="small">Songs you add stay on your computer. They’re never uploaded.</p>
         {midi && <div className="row end"><label className="field">Which part should become your guitar?<select id="midi-part" value={part} onChange={(e) => setPart(+e.target.value)}>{midi.parts.map((x) => <option key={x.index} value={x.index}>{x.name || `Part ${x.index + 1}`} ({x.notes} notes)</option>)}</select></label><button className="btn" onClick={() => attempt(() => save(songFromMidi(midi.data, part, title || 'MIDI song')))}>Make the tab</button></div>}
       </>}
 

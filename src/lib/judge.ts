@@ -1,12 +1,25 @@
 /** Did you play it? Compares what the mic hears with the notes that are due. */
-import { isChord } from './pitch.ts';
+import { chordMatch, isChord } from './pitch.ts';
 import type { MicFrame } from './mic.ts';
-import type { FretNote } from './music.ts';
+import { NAMES, type FretNote } from './music.ts';
 
-export type StageNote = FretNote & { midi: number; finger: number };
+/** What the left or right hand does to a note besides fretting it: hammer-on, pull-off, slide, bend, vibrato, palm mute. */
+export type Trick = 'h' | 'p' | 's' | 'b' | 'v' | 'm';
+export type StageNote = FretNote & { midi: number; finger: number; trick?: Trick; /** How far a bend goes, in frets */ bend?: number };
 /** Everything picked at the same moment. t and dur are seconds at normal speed. */
 export type Group = { i: number; t: number; dur: number; tick: number; bar: number; notes: StageNote[]; chord?: string };
 export type Verdict = 'hit' | 'miss' | null;
+
+/** One pick the mic heard, and what was in it. t is its place in the song. */
+type Pick = { t: number; attack: number; at: number; used: boolean; said: boolean; votes: Map<number, number>; reads: number; chroma: Float32Array; frames: number; /** The chord it was accepted for */ chord?: number };
+/** Why a note or chord didn't count. */
+export type Slip = { i: number } & (
+  | { kind: 'silent' | 'early' | 'late' | 'unsure' }
+  /** Another note. `spot` is where it most likely was. */
+  | { kind: 'note'; midi: number; spot: FretNote | null }
+  /** Strings that didn't sound, or the chord it sounded like instead */
+  | { kind: 'chord'; dead: number[]; like: string }
+);
 
 const EARLY = 0.16, LATE = 0.2;
 /** Seconds after the last moment to play it that the sound may still be recognised */
@@ -32,8 +45,41 @@ export class ChordEar {
   }
 }
 
+/** Below this share of the loudest note, a string isn't really sounding. */
+export const DEAD = 0.05;
+/** Strings of a chord that can't be heard. A note that two strings share only counts as missing when neither gives it. */
+export function deadStrings(notes: StageNote[], chroma: Float32Array): number[] {
+  return notes.filter((n) => chroma[n.midi % 12] < DEAD).map((n) => n.string);
+}
+/** The plain major or minor chord this sounds like, when it clearly isn't the one asked for. */
+function soundsLike(chroma: Float32Array, pcs: number[]): string {
+  const mine = chordMatch(chroma, pcs);
+  let best = '', top = Math.max(0.5, mine + 0.12);
+  for (let r = 0; r < 12; r++) for (const [kind, third] of [['', 4], ['m', 3]] as const) {
+    const o = [r, (r + third) % 12, (r + 7) % 12], v = chordMatch(chroma, o);
+    if (v > top && !o.every((x) => pcs.includes(x)) && isChord(chroma, o)) { top = v; best = NAMES[r] + kind; }
+  }
+  return best;
+}
+/** Where a wrong note most likely was: a fret or two along the same string, or the string next door. */
+function spotOf(want: StageNote, midi: number): FretNote | null {
+  const off = midi - want.midi;
+  // Strings are five frets apart, except the B string, which is four above G.
+  const door = [1, -1].map((d) => { const string = want.string + d, gap = Math.min(string, want.string) === 2 ? 4 : 5; return { string, fret: want.fret + off + d * gap }; }).filter((x) => x.string >= 1 && x.string <= 6 && x.fret >= 0);
+  if (Math.abs(off) >= 4) { const same = door.find((x) => x.fret === want.fret); if (same) return same; }
+  if (Math.abs(off) <= 4 && want.fret + off >= 0) return { string: want.string, fret: want.fret + off };
+  return door.find((x) => Math.abs(x.fret - want.fret) <= 2) ?? null;
+}
+
 export class Judge {
   verdict: Verdict[];
+  /** For each note that didn't count: what the mic heard instead */
+  slips: (Slip | null)[];
+  /** Chords that did count, and the strings that stayed quiet in them */
+  quiet: { i: number; dead: number[] }[] = [];
+  /** Bends that were picked right, and how far they got, in frets */
+  bends: { i: number; got: number; want: number; done: boolean }[] = [];
+  private picks: Pick[] = [];
   combo = 0; bestCombo = 0; hits = 0; misses = 0;
   /** Seconds, real time. Negative = early. */
   timing: number[] = [];
@@ -52,11 +98,12 @@ export class Judge {
   private held = -1; private heldSince = 0;
 
   /** slack: 1 is normal, more forgives more. */
-  constructor(private groups: Group[], private slack = 1) { this.verdict = groups.map(() => null); }
+  constructor(private groups: Group[], private slack = 1) { this.verdict = groups.map(() => null); this.slips = groups.map(() => null); }
 
   /** Forget everything between two times, so a loop can be judged again. */
   rewind(from: number, to: number, attacks: number) {
-    this.groups.forEach((g, i) => { if (g.t >= from - 0.01 && g.t < to) this.verdict[i] = null; });
+    this.groups.forEach((g, i) => { if (g.t >= from - 0.01 && g.t < to) { this.verdict[i] = null; this.slips[i] = null; } });
+    this.picks = [];
     this.next = Math.max(0, this.groups.findIndex((g) => g.t >= from - 0.01));
     this.usedAttack = attacks; this.lastMidi = -1;
   }
@@ -68,7 +115,9 @@ export class Judge {
       const pcs = (x?: Group) => [...new Set(x?.notes.map((n) => n.midi % 12))].sort((a, b) => a - b), mine = pcs(g);
       return fresh && this.chords.hears(f, mine, pcs(this.groups[g.i - 1]).join() === mine.join());
     }
-    const want = g.notes[0].midi, up = (f.fresh[0]?.midi ?? -99) - want;
+    const want = g.notes[0].midi, up = (f.fresh[0]?.midi ?? -99) - want, bend = g.notes[0].bend ?? 0;
+    // A bend can be on its way up before it's heard.
+    if (bend && fresh && f.pitch && f.pitch.clarity > 0.85 && f.pitch.midi > want - 0.5 && f.pitch.midi < want + bend + 0.6) return true;
     // The note just picked, with whatever was still ringing taken out.
     if (fresh && (up === 0 || up === 12)) return true;
     if (fresh && f.at - f.attackAt >= 85 && this.hidden(g, f)) return true;
@@ -94,12 +143,71 @@ export class Judge {
     return false;
   }
 
+  /** Keeps a short memory of every pick, so a miss can be explained. */
+  private note(t: number, speed: number, f: MicFrame) {
+    let p = this.picks.at(-1);
+    if (p?.attack !== f.attacks) {
+      if (!f.attacks || f.at - f.attackAt > 500) return;
+      this.picks = [...this.picks.slice(-23), p = { t: t - ((f.at - f.attackAt) / 1000) * speed, attack: f.attacks, at: f.attackAt, used: f.attacks <= this.usedAttack, said: false, votes: new Map(), reads: 0, chroma: new Float32Array(12), frames: 0 }];
+    }
+    const b = this.bends.at(-1), g = b && !b.done ? this.groups[b.i] : null;
+    if (b && g) {
+      const base = g.notes[0].midi, next = this.groups[b.i + 1];
+      if (f.pitch && f.pitch.clarity > 0.85 && Math.abs(f.pitch.midi - base) < b.want + 1) b.got = Math.max(b.got, f.pitch.midi - base);
+      if (b.got >= b.want - 0.35 || t > g.t + g.dur + 0.1 || (next && t >= next.t - 0.02) || f.attacks > this.usedAttack) b.done = true;
+    }
+    const age = f.at - f.attackAt;
+    if (age < 60 || age > 320) return;
+    const vote = (m: number, w: number) => { p!.votes.set(m, (p!.votes.get(m) ?? 0) + w); p!.reads += w; };
+    if (f.fresh[0]) vote(f.fresh[0].midi, 1);
+    if (f.pitch && f.pitch.clarity > 0.9) vote(Math.round(f.pitch.midi), 1);
+    f.chroma.forEach((v, i) => { p!.chroma[i] += v; });
+    // A chord can count with a string missing. Once it has rung a moment, note which.
+    if (++p.frames === 12 && p.chord !== undefined) this.quiet.push({ i: p.chord, dead: deadStrings(this.groups[p.chord].notes, this.chromaIn(p)) });
+  }
+  private chromaIn(p: Pick) { const top = Math.max(...p.chroma) || 1; return p.chroma.map((v) => v / top); }
+
+  /** What was in this pick, held against what should have been. */
+  private compare(i: number, p: Pick, speed: number): Slip {
+    const g = this.groups[i], off = (p.t - g.t) / speed, timing = (): Slip => ({ i, kind: Math.abs(off) < 0.12 ? 'unsure' : off < 0 ? 'early' : 'late' });
+    if (g.notes.length > 1) {
+      if (p.frames < 4) return { i, kind: 'unsure' };
+      const c = this.chromaIn(p), pcs = [...new Set(g.notes.map((n) => n.midi % 12))], dead = deadStrings(g.notes, c), like = soundsLike(c, pcs);
+      return like || dead.length ? { i, kind: 'chord', dead: dead.length < g.notes.length ? dead : [], like } : timing();
+    }
+    const [midi, n] = [...p.votes].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0]), want = g.notes[0];
+    // Only speak up when the reading is steady.
+    if (n < 4 || n < p.reads * 0.6) return { i, kind: 'unsure' };
+    if ((midi - want.midi) % 12 === 0) return midi === want.midi ? timing() : { i, kind: 'unsure' };
+    if (OVERTONES.includes(midi - want.midi)) return { i, kind: 'unsure' };
+    return { i, kind: 'note', midi, spot: spotOf(want, midi) };
+  }
+  private explain(i: number, speed: number): Slip {
+    const g = this.groups[i], gap = (k: number) => (this.groups[k] ? (Math.abs(this.groups[k].t - g.t) / speed) * 0.6 : 1);
+    const near = this.picks.filter((p) => !p.used && (p.t - g.t) / speed > -Math.min(0.4, gap(i - 1)) && (p.t - g.t) / speed < Math.min(0.4, gap(i + 1)));
+    const p = near.sort((a, b) => Math.abs(a.t - g.t) - Math.abs(b.t - g.t))[0];
+    if (!p) return { i, kind: 'silent' };
+    p.used = true;
+    return this.compare(i, p, speed);
+  }
+  /** Wait mode: what was wrong with the pick just heard, once. */
+  wrongNow(i: number): Slip | null {
+    const p = this.picks.at(-1);
+    if (!p || p.used || p.said || p.attack <= this.usedAttack || p.frames < 12) return null;
+    p.said = true;
+    const s = this.compare(i, { ...p, t: this.groups[i].t }, 1);
+    return s.kind === 'note' || s.kind === 'chord' ? s : null;
+  }
+
   private take(i: number, f: MicFrame) {
     const g = this.groups[i], first = f.fresh[0];
     if (g.notes.length === 1 && first && (first.midi - g.notes[0].midi) % 12 === 0) this.usual = [...this.usual.slice(-7), first.strength];
     this.verdict[i] = 'hit';
     this.usedAttack = f.attacks;
+    const p = this.picks.at(-1);
+    if (p?.attack === f.attacks) { p.used = true; if (g.notes.length > 1) p.chord = i; }
     this.lastMidi = g.notes.length > 1 ? -1 : g.notes[0].midi;
+    if (g.notes[0].bend) this.bends.push({ i, got: 0, want: g.notes[0].bend, done: false });
     this.hits++;
     this.combo++;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
@@ -110,13 +218,14 @@ export class Judge {
     const out = { hit: [] as number[], miss: [] as number[] };
     t -= this.lag * speed;
     if (f?.pitch) { const m = Math.round(f.pitch.midi); if (m !== this.held) { this.held = m; this.heldSince = f.at; } }
+    if (f) this.note(t, speed, f);
     for (let i = this.next; i < this.groups.length; i++) {
       const g = this.groups[i];
       if (g.t - t > EARLY * this.slack * speed) break;
       if (this.verdict[i]) { if (i === this.next) this.next++; continue; }
       const past = (t - g.t) / speed, late = LATE * this.slack;
       if (past > late + HEAR) {
-        this.verdict[i] = 'miss'; this.misses++; this.combo = 0; out.miss.push(i);
+        this.verdict[i] = 'miss'; this.slips[i] = this.explain(i, speed); this.misses++; this.combo = 0; out.miss.push(i);
         if (i === this.next) this.next++;
       } else if (f && this.sounds(g, f, f.at - (past + EARLY * this.slack) * 1000, f.at - (past - late) * 1000)) {
         const at = t - ((f.at - f.attackAt) / 1000) * speed;
@@ -130,6 +239,7 @@ export class Judge {
 
   /** Wait mode: nothing moves until this one is right. */
   waitFor(i: number, f: MicFrame): boolean {
+    this.note(this.groups[i].t, 1, f);
     if (!this.sounds(this.groups[i], f)) return false;
     this.take(i, f);
     return true;

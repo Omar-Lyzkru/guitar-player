@@ -23,6 +23,8 @@ export function noteShape(g: CanvasRenderingContext2D, shape: string, x: number,
   g.closePath();
 }
 
+const TRICKS = { h: 'hammer', p: 'pull', s: 'slide', v: 'wobble', m: 'mute', b: 'bend' };
+
 export function Highway({ player, judge, mic, look }: { player: Feed; judge: MutableRefObject<Judge | null>; mic: boolean; look: Look }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef({ mic, look, player });
@@ -130,7 +132,13 @@ export function Highway({ player, judge, mic, look }: { player: Feed; judge: Mut
           if (o.shape !== 'bare') { const c = stamp(o.shape, color, cw, bh); g.drawImage(c, x - c.width / 4, y - c.height / 4, c.width / 2, c.height / 2); }
           g.font = `800 ${Math.round(bh * (o.shape === 'bare' ? 0.94 : text.length > 1 && o.shape !== 'tile' ? 0.54 : 0.64))}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle';
           if (o.shape === 'bare') { g.lineWidth = 7; g.strokeStyle = l.stage.color; g.lineJoin = 'round'; g.strokeText(text, x, y + 1); g.fillStyle = color; } else g.fillStyle = contrast(color, '#0b1214') >= 4 ? '#0b1214' : '#ffffff';
-          g.fillText(text, x, y + (o.shape === 'pick' ? -bh * 0.06 : 1)); g.textBaseline = 'alphabetic'; g.globalAlpha = 1;
+          g.fillText(text, x, y + (o.shape === 'pick' ? -bh * 0.06 : 1)); g.textBaseline = 'alphabetic';
+          if (q.trick) {
+            const tag = q.trick === 'b' ? (q.bend === 1 ? 'bend ½' : q.bend === 2 ? 'bend' : `bend ${(q.bend ?? 2) / 2}`) : TRICKS[q.trick]; g.font = `750 13px ${font}`;
+            const tw = g.measureText(tag).width + 10, ty = y - bh / 2 - 15;
+            g.fillStyle = rgba(l.stage.color, 0.86); g.beginPath(); g.roundRect(x - tw / 2, ty, tw, 17, 5); g.fill(); g.fillStyle = pale; g.fillText(tag, x, ty + 13);
+          }
+          g.globalAlpha = 1;
         }
         if (G.chord && o.chords) chordTags.push([G.chord, x]);
       }
