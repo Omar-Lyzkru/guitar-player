@@ -12,6 +12,8 @@ import { arrivedText, exportBackup, readBackup, savePerson, savePic, takeIn } fr
 import { applyPart, controls, DEFAULT, fromCode, mix, PRESETS, SECTIONS, shuffle, toCode, type Control, type GuitarSpec, type Look, type Sec } from '../lib/look.ts';
 import { mic, Mic, micError } from '../lib/mic.ts';
 import { TUNING } from '../lib/music.ts';
+import { clearClips, clipsFile, useTakes } from '../lib/takes.ts';
+import { saveFile } from './Takes.tsx';
 import { getProgress, setLook, setPart, setProgress, setSettings, today, useProgress } from '../lib/store.ts';
 
 type Tab = 'looks' | Sec | 'setup';
@@ -176,11 +178,23 @@ function Setup({ close }: { close: () => void }) {
       <div className="row end"><label className="field short">Mic delay (ms)<input id="mic-delay" type="number" min="0" max="500" value={s.micLatency} onChange={(e) => setSettings({ micLatency: Math.max(0, Math.min(500, +e.target.value || 0)) })} /></label><button className="btn" onClick={calibrate} disabled={cal.startsWith('Listening')}>Measure it</button></div>
       <p className="small" role="status">{cal || 'The app learns this while you play. To set it right away, measure it with speakers on, not headphones.'}</p>
       <div className="ctl"><label className="switcher" htmlFor="headphones"><span>I use headphones</span><input id="headphones" type="checkbox" role="switch" checked={s.headphones} onChange={(e) => setSettings({ headphones: e.target.checked })} /></label><p className="small">Keeps the app’s guitar playing while the mic listens.</p></div></fieldset>
+    <Wrongs />
     <Join close={close} />
     <fieldset><legend>Backup file</legend><p>The same thing without Wi-Fi: save a file here and load it on the other computer. Loading adds to what’s there.</p>
       <div className="row"><button className="btn ghost" onClick={save}>Save a backup</button><label className="btn ghost">Load a backup<input type="file" accept=".json" className="sr" onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = ''; }} /></label></div></fieldset>
     {err && <p className="err" role="alert">{err}</p>}
   </>;
+}
+
+/** Sounds the app judged wrong. */
+function Wrongs() {
+  const { clips } = useTakes();
+  return (
+    <fieldset><legend>Notes it got wrong</legend>
+      <p>When a right note is marked wrong, press <b>That was right</b> on the song’s screen{clips.length ? '' : ', or R on the keyboard'}. The app keeps those three seconds of sound here, on this computer.</p>
+      {clips.length > 0 && <><p><b>{clips.length} {clips.length === 1 ? 'sound' : 'sounds'} kept.</b> Save them to a file and send it along when you ask for a fix. That way the listening gets put right for your guitar.</p>
+        <div className="row"><button className="btn ghost" onClick={() => saveFile(clipsFile(), `guitar-player-sounds-${today()}.json`)}>Save the sounds</button><button className="link" onClick={() => void clearClips().then(() => toast('Sounds deleted.'))}>Delete them</button></div></>}</fieldset>
+  );
 }
 
 /** Puts two computers' songs and progress together over the home network. */

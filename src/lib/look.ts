@@ -147,6 +147,7 @@ export const SECTIONS = [
       { k: 'speed', t: 'range', label: 'Starting speed', d: 100, min: 25, max: 125, step: 5, unit: '%', keep: true },
       { k: 'wait', t: 'toggle', label: 'Wait for me', d: false, keep: true }, { k: 'metro', t: 'toggle', label: 'Metronome', d: false, keep: true }, { k: 'count', t: 'toggle', label: 'Count in', d: true, keep: true },
       { k: 'mic', t: 'toggle', label: 'Turn on the mic', d: false, keep: true, local: true },
+      { k: 'rec', t: 'toggle', label: 'Record each time I play', note: 'Turns the mic on too. Recordings stay on this computer.', d: false, keep: true, local: true },
       { k: 'view', t: 'pick', label: 'Open on', d: 'highway', o: [['highway', 'Moving notes'], ['tab', 'Written tab']], keep: true },
     ] },
     { name: 'Scoring', items: [
@@ -156,7 +157,7 @@ export const SECTIONS = [
       { k: 'capo', t: 'range', label: 'My guitar is', note: 'Use minus numbers if you tune down, plus for a capo. The app plays and listens to match.', d: 0, min: -5, max: 7, step: 1, unit: ' frets up', keep: true, local: true },
       { k: 'goal', t: 'range', label: 'Daily goal', d: 10, min: 5, max: 60, step: 5, unit: ' minutes', keep: true, local: true },
     ] },
-    { name: 'Keys', items: ([['play', 'Play and pause', ' '], ['got', 'Got it', 'Enter'], ['prev', 'Back a bar', 'ArrowLeft'], ['next', 'Forward a bar', 'ArrowRight'], ['slower', 'Slower', '-'], ['faster', 'Faster', '='], ['loop', 'Loop', 'l'], ['wait', 'Wait for me', 'w'], ['metro', 'Metronome', 'm'], ['mic', 'Mic', 'i'], ['start', 'Back to the start', 'Home'], ['exit', 'Leave the song', 'Escape']] as const).map(([k, label, d]) => ({ k: `key_${k}`, t: 'key' as const, label, d, keep: true, local: true })) },
+    { name: 'Keys', items: ([['play', 'Play and pause', ' '], ['got', 'Got it', 'Enter'], ['prev', 'Back a bar', 'ArrowLeft'], ['next', 'Forward a bar', 'ArrowRight'], ['slower', 'Slower', '-'], ['faster', 'Faster', '='], ['loop', 'Loop', 'l'], ['wait', 'Wait for me', 'w'], ['metro', 'Metronome', 'm'], ['mic', 'Mic', 'i'], ['right', 'That was right', 'r'], ['start', 'Back to the start', 'Home'], ['exit', 'Leave the song', 'Escape']] as const).map(([k, label, d]) => ({ k: `key_${k}`, t: 'key' as const, label, d, keep: true, local: true })) },
   ] },
   { id: 'home', name: 'Home and title', view: 'theme', groups: [
     { name: 'Title screen', items: [
@@ -176,7 +177,7 @@ export type Look = {
   stage: { scene: string; pic: string; color: string; dim: number; blur: number; light1: string; light2: string; light3: string; lights: number; sway: boolean; haze: number };
   notes: { shape: string; label: string; size: number; speed: number; tail: boolean; burst: string; s1: string; s2: string; s3: string; s4: string; s5: string; s6: string; flip: boolean; reverse: boolean; line: number; tilt: number; chords: boolean; neck: boolean; boxes: boolean; buddy: boolean; hud: boolean; lefty: boolean };
   sound: { tone: string; master: number; band: number; pluck: string; click: string; riff: string; ui: boolean; a4: number };
-  practice: { speed: number; wait: boolean; metro: boolean; count: boolean; mic: boolean; view: string; strict: string; step: number; pass: number; capo: number; goal: number } & Record<`key_${string}`, string>;
+  practice: { speed: number; wait: boolean; metro: boolean; count: boolean; mic: boolean; rec: boolean; view: string; strict: string; step: number; pass: number; capo: number; goal: number } & Record<`key_${string}`, string>;
   home: { title: string; enter: string; open: string; order: string };
 };
 export type Sec = keyof Look;

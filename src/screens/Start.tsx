@@ -4,6 +4,7 @@ import { LiveGuitar, load3D, useMode } from '../components/View3D.tsx';
 import { calm } from '../lib/apply.ts';
 import { audio, pluck, riff } from '../lib/audio.ts';
 import { loadLibrary } from '../lib/library.ts';
+import { loadTakes } from '../lib/takes.ts';
 import { TUNING } from '../lib/music.ts';
 import { ENGINE, loadEngine } from '../lib/player.ts';
 import { useLook } from '../lib/store.ts';
@@ -11,7 +12,7 @@ import { useLook } from '../lib/store.ts';
 const JOBS: (() => Promise<unknown>)[] = [
   () => document.fonts.load('40px Shrikhand'),
   () => load3D(),
-  () => loadLibrary(),
+  () => Promise.all([loadLibrary(), loadTakes()]),
   () => loadEngine(),
   () => fetch(ENGINE + 'font/Bravura.woff2').then((r) => r.arrayBuffer()),
   () => fetch(ENGINE + 'soundfont/sonivox.sf3').then((r) => r.arrayBuffer()),

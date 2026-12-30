@@ -5,25 +5,20 @@ import { ChordBox, Icon, Level, Stars, toast } from '../components/bits.tsx';
 import { audio, click, pluck, sfx, strum } from '../lib/audio.ts';
 import { log } from '../lib/coach.ts';
 import { bump, markPractised } from '../lib/game.ts';
-import { mic, micError } from '../lib/mic.ts';
+import { mic } from '../lib/mic.ts';
 import { chordPitchClasses, chordShape, midiToHz, NAMES, noteName, shapeNotes, STRING_COLORS, TUNING, type FretNote } from '../lib/music.ts';
 import { chordMatch } from '../lib/pitch.ts';
 import { DRILLS, type Song } from '../lib/songs.ts';
-import { getProgress, useProgress } from '../lib/store.ts';
+import { useProgress } from '../lib/store.ts';
+import { useMic } from '../components/useMic.ts';
 import { DailyCard } from './Daily.tsx';
+import { EarTrainer } from './Ear.tsx';
 import { Moves } from './Moves.tsx';
+import { Strum } from './Strum.tsx';
+import { Takes } from './Takes.tsx';
 
-export type Tool = 'tuner' | 'chords' | 'moves' | 'notes' | 'metronome';
+export type Tool = 'tuner' | 'chords' | 'moves' | 'notes' | 'metronome' | 'strum' | 'ear' | 'takes';
 const say = (r: { quests: string[] }) => r.quests.forEach((q) => toast(`Quest done: ${q}`, 'pick'));
-
-/** Mic on/off for a tool, turned off when you leave. */
-function useMic(auto = false) {
-  const [on, setOn] = useState(false);
-  const [err, setErr] = useState('');
-  const start = async () => { setErr(''); try { await mic.start(getProgress().settings.micDevice); setOn(true); } catch (e) { setErr(micError(e)); } };
-  useEffect(() => { if (auto) void start(); return () => mic.stop(); }, []);
-  return { on, err, start, stop: () => { mic.stop(); setOn(false); } };
-}
 
 export function Training({ play, tool, move, setTool, go, onFigures }: { play: (s: Song) => void; tool: Tool | null; move?: string; go: (to: string) => void; setTool: (t: Tool | null) => void; onFigures: (ids: string[]) => void }) {
   const p = useProgress();
@@ -31,6 +26,7 @@ export function Training({ play, tool, move, setTool, go, onFigures }: { play: (
     <main className="page tool">
       <button className="link back" onClick={() => setTool(null)}><Icon n="back" />Training</button>
       {tool === 'tuner' && <Tuner />}{tool === 'chords' && <ChordGym onFigures={onFigures} />}{tool === 'moves' && <Moves id={move} pick={(id) => go(`training/moves/${id}`)} onFigures={onFigures} />}{tool === 'notes' && <NoteFinder onFigures={onFigures} />}{tool === 'metronome' && <Metronome />}
+      {tool === 'strum' && <Strum id={move} pick={(id) => go(`training/strum/${id}`)} onFigures={onFigures} />}{tool === 'ear' && <EarTrainer id={move} pick={(id) => go(`training/ear/${id}`)} onFigures={onFigures} />}{tool === 'takes' && <Takes song={move} go={go} />}
     </main>
   );
   return (
@@ -38,7 +34,7 @@ export function Training({ play, tool, move, setTool, go, onFigures }: { play: (
       <div className="head"><h1>Training</h1><button className="link" onClick={() => go('home/progress')}>My progress</button></div>
       <DailyCard go={go} />
       <div className="pedals">
-        {([['tuner', 'Tuner', 'Do this first, every time', '#3ecb7c'], ['chords', 'Chord changes', 'How many in a minute?', '#ffb930'], ['moves', 'Techniques', 'Bends, slides and more', '#b678f2'], ['notes', 'Note finder', 'Learn the neck by heart', '#41a8ff'], ['metronome', 'Metronome', 'Keep steady time', '#e5402b']] as const).map(([id, name, sub, c]) =>
+        {([['tuner', 'Tuner', 'Do this first, every time', '#3ecb7c'], ['chords', 'Chord changes', 'How many in a minute?', '#ffb930'], ['strum', 'Strumming', 'Do you rush or drag?', '#ff9440'], ['moves', 'Techniques', 'Bends, slides and more', '#b678f2'], ['notes', 'Note finder', 'Learn the neck by heart', '#41a8ff'], ['ear', 'Ear training', 'Hear it, then find it', '#2ec8b0'], ['metronome', 'Metronome', 'Keep steady time', '#e5402b'], ['takes', 'My recordings', 'Now, and a month ago', '#ff86b0']] as const).map(([id, name, sub, c]) =>
           <button key={id} className="pedal" style={{ background: c }} onClick={() => setTool(id)}>
             <span className="knobs" aria-hidden="true"><i /><i /><i /></span><b>{name}</b><span>{sub}</span><span className="stomp" aria-hidden="true" /></button>)}
       </div>

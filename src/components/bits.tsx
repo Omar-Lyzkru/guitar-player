@@ -1,6 +1,6 @@
 /** Small shared pieces: icons, sleeves, chord boxes, pop-ups. */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { chordShape, STRING_COLORS } from '../lib/music.ts';
+import { chordShape, STRING_COLORS, type ChordShape } from '../lib/music.ts';
 import { SLEEVES } from '../lib/cats.ts';
 import { COVERS } from '../lib/covers.ts';
 import type { Song } from '../lib/songs.ts';
@@ -32,6 +32,8 @@ const PATHS: Record<string, ReactNode> = {
   up: <path d="m6 14 6-6 6 6" />, down: <path d="m6 10 6 6 6-6" />,
   edit: <path d="M4 20h4L19.500 8.500l-4-4L4 16Zm9.500-13.500 4 4" />,
   spark: <path d="M12 3v5m0 8v5M3 12h5m8 0h5M6 6l3 3m6 6 3 3M18 6l-3 3m-6 6-3 3" />,
+  record: <circle cx="12" cy="12" r="6.500" fill="currentColor" stroke="none" />,
+  save: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
   guitar: <path d="M19 3.500 21 5.500M20 4.500l-8 8m-1.500-3c-1.500-1.500-4-.8-4.500 1.200-.3 1.300-1 1.500-1.800 2A4.300 4.300 0 0 0 11.300 20c.5-.8.700-1.500 2-1.800 2-.5 2.700-3 1.200-4.500Z" />,
   face: <><circle cx="12" cy="12" r="8.500" /><path d="M9 10h.01m6 0h.01" strokeWidth="3" /><path d="M8.500 14.500a4.500 4.500 0 0 0 7 0" /></>,
   brush: <path d="M20 4c-5 1-9 5-11 9l2 2c4-2 8-6 9-11ZM8 14c-2.500 0-3 2-3 3.500 0 1-.700 1.800-1.500 2.500 4 .5 7-1 7-4" />,
@@ -66,8 +68,8 @@ export const bigArt = (u: string) => (/^https:\/\/[\w.-]+\.mzstatic\.com\//.test
 
 // ------------------------------------------------------------- chord box
 
-export function ChordBox({ name, big }: { name: string; big?: boolean }) {
-  const s = chordShape(name);
+export function ChordBox({ name, big, shape }: { name: string; big?: boolean; /** Instead of the usual one */ shape?: ChordShape }) {
+  const s = shape ?? chordShape(name);
   if (!s) return <div className="chordbox"><b>{name}</b></div>;
   const used = s.frets.filter((f) => f > 0);
   const base = Math.max(...used, 0) > 4 ? Math.min(...used) : 1;

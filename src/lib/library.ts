@@ -12,12 +12,12 @@ let all: Song[] = [...SONGBOOK].map(mineToo);
 export function editSong(id: string, e: Edit) { setProgress((p) => ({ edits: { ...p.edits, [id]: { ...p.edits[id], ...e } } })); changed(); }
 
 const db = () => new Promise<IDBDatabase>((ok, no) => {
-  const r = indexedDB.open('guitar-player', 2);
-  r.onupgradeneeded = () => { for (const s of ['songs', 'pics']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' }); };
+  const r = indexedDB.open('guitar-player', 3);
+  r.onupgradeneeded = () => { for (const s of ['songs', 'pics', 'takes', 'clips']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' }); };
   r.onsuccess = () => ok(r.result);
   r.onerror = () => no(r.error);
 });
-const run = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, store = 'songs') => {
+export const run = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>, store = 'songs') => {
   const d = await db();
   return new Promise<T>((ok, no) => {
     const t = d.transaction(store, mode), r = f(t.objectStore(store));

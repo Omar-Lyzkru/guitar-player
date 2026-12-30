@@ -1,5 +1,6 @@
 /** Puts mistakes into words, keeps the practice log, and plans the daily ten minutes. */
 import type { Group, Judge, Slip } from './judge.ts';
+import { moveChord } from './easy.ts';
 import { noteName, TUNING, type FretNote } from './music.ts';
 import type { Song } from './songs.ts';
 import { getProgress, setProgress, today, type Entry, type Progress } from './store.ts';
@@ -10,14 +11,15 @@ const stringName = (s: number, tuning: number[]) => (s === 1 ? 'thin ' : s === t
 const fretName = (f: number) => (f ? `fret ${f}` : 'open');
 const a = (n: string) => `${/^[AEF]/.test(n) ? 'an' : 'a'} ${n}`;
 
-/** One mistake in one short sentence. Empty when there is nothing useful to say. */
-export function say(s: Slip, g: Group, tuning = TUNING): string {
+/** One mistake in one short sentence. Empty when there is nothing useful to say. shift: frets a capo moves everything up. */
+export function say(s: Slip, g: Group, tuning = TUNING, shift = 0): string {
   if (s.kind === 'silent') return 'Didn’t hear that one.';
   if (s.kind === 'early') return g.notes.length > 1 ? 'Right chord, too early.' : 'Right note, too early.';
   if (s.kind === 'late') return g.notes.length > 1 ? 'Right chord, too late.' : 'Right note, too late.';
   if (s.kind === 'chord') {
     const name = g.chord ?? '', it = name ? ` It’s ${name}.` : '';
-    if (s.like) return `That sounded like ${s.like}.${it}`;
+    // Chords are called by their shape, so with a capo the one that was heard has to be too.
+    if (s.like) return `That sounded like ${moveChord(s.like, -shift)}.${it}`;
     return s.dead.length ? quietText(s.dead, name, tuning) : '';
   }
   if (s.kind !== 'note') return '';
@@ -31,18 +33,18 @@ function quietText(dead: number[], chord: string, tuning: number[]) {
   return `${chord ? `In ${chord}, the` : 'The'} ${names.join(' and ')} string${names.length > 1 ? 's' : ''} didn’t ring.`;
 }
 
-export type Fault = { text: string; count: number; bars: number[]; /** Where it should be, to show on the neck */ want: FretNote[]; got: FretNote | null };
+export type Fault = { text: string; count: number; bars: number[]; /** Places in the song where it happened */ at: number[]; /** Where it should be, to show on the neck */ want: FretNote[]; got: FretNote | null };
 /** The mistakes worth fixing, most frequent first. */
-export function faults(j: Pick<Judge, 'slips' | 'quiet' | 'bends'>, groups: Group[], tuning = TUNING, most = 4): Fault[] {
+export function faults(j: Pick<Judge, 'slips' | 'quiet' | 'bends'>, groups: Group[], tuning = TUNING, shift = 0, most = 4): Fault[] {
   const by = new Map<string, Fault>();
   const add = (text: string, g: Group, got: FretNote | null) => {
     if (!text) return;
-    const f = by.get(text) ?? { text, count: 0, bars: [], want: g.notes.map(({ string, fret }) => ({ string, fret })), got };
-    f.count++;
+    const f = by.get(text) ?? { text, count: 0, bars: [], at: [], want: g.notes.map(({ string, fret }) => ({ string, fret })), got };
+    f.count++; f.at.push(g.i);
     if (!f.bars.includes(g.bar)) f.bars.push(g.bar);
     by.set(text, f);
   };
-  for (const s of j.slips) if (s) add(say(s, groups[s.i], tuning), groups[s.i], s.kind === 'note' ? s.spot : null);
+  for (const s of j.slips) if (s) add(say(s, groups[s.i], tuning, shift), groups[s.i], s.kind === 'note' ? s.spot : null);
   for (const b of j.bends) if (b.got < b.want - 0.35) add(`Bend stopped short. Push until it sounds like ${noteName(groups[b.i].notes[0].midi + b.want)}.`, groups[b.i], null);
   // A string that is quiet once is luck. Half the time, it's a finger.
   const chords = new Map<string, { n: number; dead: Map<number, Group[]> }>();
@@ -81,6 +83,8 @@ export function weeks(p: Pick<Progress, 'days'>, n = 8, now = new Date()) {
 }
 export type Run = Extract<Entry, { k: 'song' }>;
 export const runsOf = (p: Pick<Progress, 'log'>, id?: string) => p.log.filter((e): e is Run & { acc: number } => e.k === 'song' && e.acc !== null && (!id || e.id === id));
+/** An easier version is its own piece of work, so it gets its own line. */
+export const pieceOf = (r: { id: string; way?: number }) => `${r.id}${r.way && r.way < 3 ? `~${r.way}` : ''}`;
 
 // ------------------------------------------------------------- today's ten minutes
 
@@ -96,7 +100,7 @@ export function weakSpots(p: Pick<Progress, 'log'>, has: (id: string) => boolean
     seen.add(e.id);
     if (!e.weak || !has(e.id)) continue;
     const [x, y, score] = e.weak;
-    if (!p.log.slice(i + 1).some((f) => f.k === 'bars' && f.id === e.id && f.from <= x && f.to >= y && f.acc >= 0.9 && f.speed >= 0.95)) out.push({ id: e.id, bars: [x, y], at: e.at, score });
+    if (!p.log.slice(i + 1).some((f) => f.k === 'bars' && f.id === e.id && (f.way ?? 3) >= (e.way ?? 3) && f.from <= x && f.to >= y && f.acc >= 0.9 && f.speed >= 0.95)) out.push({ id: e.id, bars: [x, y], at: e.at, score });
   }
   return out;
 }

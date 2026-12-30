@@ -48,6 +48,8 @@ export function mergeProgress(mine: Progress, theirs: Progress): Progress {
     const a = best[id], worth = (x: typeof b) => x.acc * Math.min(1, x.speed);
     best[id] = a ? { ...(worth(b) > worth(a) ? b : a), stars: Math.max(a.stars, b.stars) } : b;
   }
+  const ways = { ...mine.ways };
+  for (const [id, w] of Object.entries(theirs.ways)) ways[id] = later(ways[id], w);
   const path = { ...mine.path };
   for (const [id, s] of Object.entries(theirs.path)) { const a = path[id]; if (!a || (a.skipped && !s.skipped) || (!!a.skipped === !!s.skipped && s.at < a.at)) path[id] = s; }
   const last = [mine.streak.last, theirs.streak.last].sort()[1], near = [mine.streak, theirs.streak].filter((s) => s.last === last), count = Math.max(streakOf(days, last), ...near.map((s) => s.count));
@@ -57,7 +59,7 @@ export function mergeProgress(mine: Progress, theirs: Progress): Progress {
   const base = { ...mine.quests.base };
   for (const k of Object.keys(base)) { const s = k === 'time' ? 'seconds' : k; if (s in stats) base[k] += (stats as Record<string, number>)[s] - ((mine.stats as Record<string, number>)[s] ?? 0); }
   return {
-    ...mine, xp: add('xp'), picks: Math.max(0, add('picks')), others, stats, plays, days, marks, best, path,
+    ...mine, xp: add('xp'), picks: Math.max(0, add('picks')), others, stats, plays, days, marks, best, ways, path,
     today: { date: today(), seconds: days[today()] ?? 0 },
     log: uniq([...mine.log, ...theirs.log].sort((a, b) => a.at - b.at), entry).slice(-3000),
     streak: { last, count: last === today() || last === yesterday() ? count : Math.max(...near.map((s) => s.count)), best: Math.max(mine.streak.best, theirs.streak.best, count) },

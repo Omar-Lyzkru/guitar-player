@@ -9,6 +9,7 @@
     "dev": "npm run assets && vite",
     "build": "npm run assets && tsc --noEmit && vite build",
     "test": "vitest run",
+    "hear": "node scripts/hear-clips.mjs",
     "assets": "node scripts/copy-assets.mjs"
   },
   "dependencies": {

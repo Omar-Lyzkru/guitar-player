@@ -17,6 +17,8 @@ public/licenses.txt
 *.wav
 *.flac
 *.m4a
+*.webm
+*.weba
 *.ogg
 *.guitarpack
 guitar-player-*.json

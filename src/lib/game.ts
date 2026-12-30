@@ -122,7 +122,7 @@ export function markPractised() {
   setProgress({ streak: { last: today(), count, best: Math.max(p.streak.best, count) } });
 }
 
-export type PlayResult = { songId: string; acc: number | null; hits: number; combo: number; speed: number; seconds: number };
+export type PlayResult = { songId: string; acc: number | null; hits: number; combo: number; speed: number; seconds: number; /** An easier version: stars for today, but the song's best stays what it was */ easy?: boolean };
 export type Reward = { xp: number; picks: number; stars: number; record: boolean; levelUp: number | null; quests: string[]; figures: string[] };
 
 export function finishSong(r: PlayResult): Reward {
@@ -130,10 +130,10 @@ export function finishSong(r: PlayResult): Reward {
   const p = getProgress();
   const stars = r.acc === null ? 0 : starsFor(r.acc);
   const xp = Math.round(20 + Math.min(60, r.seconds / 4) + (r.acc ?? 0) * 60 * Math.min(1, r.speed));
-  const picks = 5 + stars * 5;
+  const picks = 5 + stars * (r.easy ? 3 : 5);
   const old = p.best[r.songId];
   const score = (b?: { acc: number; speed: number }) => (b ? b.acc * Math.min(1, b.speed) : -1);
-  const mine = r.acc === null ? null : { acc: r.acc, speed: r.speed, stars: Math.max(stars, old?.stars ?? 0) };
+  const mine = r.acc === null || r.easy ? null : { acc: r.acc, speed: r.speed, stars: Math.max(stars, old?.stars ?? 0) };
   const record = !!mine && mine.acc > 0 && score(mine) > score(old);
   const before = levelOf(p.xp).level;
   setProgress({
@@ -145,6 +145,16 @@ export function finishSong(r: PlayResult): Reward {
   const got = bump({ songs: 1, combo: r.combo });
   const after = levelOf(p.xp + xp).level;
   return { xp, picks, stars, record, levelUp: after > before ? after : null, ...got };
+}
+
+/** The app had marked some notes wrong that were right: put the better score where the last one went. */
+export function correctRun(songId: string, acc: number, speed: number, easy: boolean) {
+  const p = getProgress(), i = p.log.findLastIndex((e) => e.k === 'song' && e.id === songId), old = p.best[songId];
+  const better = !easy && (!old || acc * Math.min(1, speed) > old.acc * Math.min(1, old.speed));
+  setProgress({
+    log: i < 0 ? p.log : p.log.map((e, k) => (k === i && e.k === 'song' ? { ...e, acc } : e)),
+    best: easy ? p.best : { ...p.best, [songId]: { ...(better ? { acc, speed } : { acc: old!.acc, speed: old!.speed }), stars: Math.max(starsFor(acc), old?.stars ?? 0) } },
+  });
 }
 
 export const DAILY_PICKS = 25;

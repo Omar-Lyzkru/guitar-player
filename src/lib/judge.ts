@@ -98,7 +98,9 @@ export class Judge {
   private held = -1; private heldSince = 0;
 
   /** slack: 1 is normal, more forgives more. */
-  constructor(private groups: Group[], private slack = 1) { this.verdict = groups.map(() => null); this.slips = groups.map(() => null); }
+  private groups: Group[];
+  private slack: number;
+  constructor(groups: Group[], slack = 1) { this.groups = groups; this.slack = slack; this.verdict = groups.map(() => null); this.slips = groups.map(() => null); }
 
   /** Forget everything between two times, so a loop can be judged again. */
   rewind(from: number, to: number, attacks: number) {
@@ -246,6 +248,13 @@ export class Judge {
   }
   /** Wait mode without a mic: the player says "got it". */
   skip(i: number) { this.verdict[i] = 'hit'; }
+
+  /** The player says this one was right after all. Returns whether anything changed. */
+  right(i: number): boolean {
+    if (this.verdict[i] !== 'miss') return false;
+    this.verdict[i] = 'hit'; this.slips[i] = null; this.misses--; this.hits++;
+    return true;
+  }
 
   get accuracy() { const n = this.hits + this.misses; return n ? this.hits / n : 0; }
 }

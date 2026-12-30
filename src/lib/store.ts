@@ -1,5 +1,6 @@
 /** Progress and settings. Saved in this browser after every change. */
 import { useSyncExternalStore } from 'react';
+import type { Way } from './easy.ts';
 import { cleanLook, DEFAULT, type Look, type Sec } from './look.ts';
 
 export type Best = { acc: number; stars: number; speed: number };
@@ -11,11 +12,14 @@ export type Edit = { title?: string; artist?: string; note?: string; /** A photo
 export type Tally = { at: number; xp: number; picks: number; stats: Record<string, number>; plays: Record<string, number>; days: Record<string, number> };
 /** One line of the practice log. `at` is Date.now(). */
 export type Entry = { at: number } & (
-  /** weak: first bar, last bar, share of right notes in them */
-  | { k: 'song'; id: string; acc: number | null; speed: number; weak?: [number, number, number] }
-  | { k: 'bars'; id: string; from: number; to: number; acc: number; speed: number }
+  /** weak: first bar, last bar, share of right notes in them. way: missing for the song as written */
+  | { k: 'song'; id: string; acc: number | null; speed: number; weak?: [number, number, number]; way?: Way }
+  | { k: 'bars'; id: string; from: number; to: number; acc: number; speed: number; way?: Way }
   | { k: 'changes'; set: string; n: number; mic: boolean }
   | { k: 'move'; id: string; good: number; tries: number }
+  /** bpm: the fastest round that was clean, or 0 */
+  | { k: 'strum'; id: string; good: number; tries: number; bpm: number }
+  | { k: 'ear'; id: string; good: number; tries: number }
 );
 export type Progress = {
   v: 1; xp: number; picks: number;
@@ -41,6 +45,8 @@ export type Progress = {
   /** Seconds played on every day */
   days: Record<string, number>;
   log: Entry[];
+  /** Which version of a song you're on, and whether you use the capo it suggests */
+  ways: Record<string, { way: Way; capo: boolean; at: number }>;
   /** The ten-minute practice: what's in it and how many parts are finished */
   plan: { date: string; parts: { kind: 'warm' | 'weak' | 'song'; song: string; bars?: [number, number]; minutes: number; why: string }[]; done: number } | null;
   /** A name for this browser, made up once, and what the others have added */
@@ -60,7 +66,7 @@ export const FRESH: Progress = {
   quests: { date: '', done: [], base: {} },
   settings: { micDevice: '', micLatency: 60, headphones: false },
   plain: true, crew: [], lineup: [], look: DEFAULT, looks: [], edits: {}, path: {}, today: { date: '', seconds: 0 },
-  days: {}, log: [], plan: null, device: '', savedAt: 0, others: {}, marks: {},
+  days: {}, log: [], ways: {}, plan: null, device: '', savedAt: 0, others: {}, marks: {},
 };
 
 const obj = (x: any) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
@@ -84,6 +90,7 @@ export function upgrade(p: any): Progress {
     crew: (Array.isArray(p.crew) ? p.crew : []).filter((c: any) => typeof c?.id === 'string' && typeof c.pic === 'string').map((c: any) => ({ id: c.id, name: String(c.name ?? '').slice(0, 24), pic: c.pic, raw: String(c.raw ?? c.pic), cut: !!c.cut, flip: !!c.flip, size: Math.max(60, Math.min(130, +c.size || 100)) })), lineup: Array.isArray(p.lineup) ? p.lineup.filter((x: any) => typeof x === 'string') : [],
     figures: [...new Set(['patch', ...(p.figures ?? [])])] as string[],
     days: p.days ? obj(p.days) : p.today?.date ? { [p.today.date]: p.today.seconds } : {}, log: Array.isArray(p.log) ? p.log.filter((e: any) => typeof e?.at === 'number' && typeof e.k === 'string') : [],
+    ways: Object.fromEntries(Object.entries(obj(p.ways)).filter(([, w]: [string, any]) => [1, 2, 3].includes(w?.way)).map(([id, w]: [string, any]) => [id, { way: w.way, capo: !!w.capo, at: +w.at || 0 }])),
     plan: Array.isArray(p.plan?.parts) ? p.plan : null, marks: obj(p.marks),
     device: typeof p.device === 'string' && p.device ? p.device : newDevice(), savedAt: +p.savedAt || 0, others: Object.fromEntries(Object.entries(obj(p.others)).map(([k, t]) => [k, tally(t)])),
   };

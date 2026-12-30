@@ -96,6 +96,17 @@ export function strum(midis: number[], gain = 0.3, spread = 0.028) {
   [...midis].sort((a, b) => a - b).forEach((m, i) => pluck(m, { gain, when: t + i * spread }));
 }
 
+let asked: GainNode | null = null;
+/** Plays some notes that are gone after a while, so the mic can listen. Playing again cuts off the last ones. */
+export function soft(midis: number[], seconds: number) {
+  const c = audio(), g = c.createGain(), t = c.currentTime;
+  asked?.gain.cancelScheduledValues(t); asked?.gain.setTargetAtTime(0, t, 0.01);
+  asked = g;
+  g.connect(master);
+  g.gain.setValueAtTime(1, t); g.gain.setTargetAtTime(0, t + seconds - 0.35, 0.07);
+  [...midis].sort((a, b) => a - b).forEach((m, i) => pluck(m, { gain: midis.length > 1 ? 0.3 : 0.55, when: t + 0.02 + i * 0.03, to: g }));
+}
+
 let hiss: AudioBuffer | null = null;
 export function click(accent = false, when?: number) {
   const c = audio(), t = when ?? c.currentTime, g = c.createGain(), loud = accent ? 0.5 : 0.3;

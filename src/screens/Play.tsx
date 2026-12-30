@@ -5,19 +5,24 @@ import { useScene } from '../components/View3D.tsx';
 import { Neck, type NeckDot } from '../components/Neck.tsx';
 import { Burst, ChordBox, Icon, Modal, Stars, toast } from '../components/bits.tsx';
 import { sfx } from '../lib/audio.ts';
-import { bump, FIGURES, finishSong, starsFor, type Reward } from '../lib/game.ts';
+import { nextWay, WAYS, type Way } from '../lib/easy.ts';
+import { bump, correctRun, finishSong, starsFor, type Reward } from '../lib/game.ts';
 import { barScores, Judge, worstBars } from '../lib/judge.ts';
 import { passStep, shortOf, type Passed, type Step } from '../lib/path.ts';
 import { Prize, wonTitle } from './Lessons.tsx';
 import { barList, faults, log, say, type Fault } from '../lib/coach.ts';
 import { DailyBar } from './Daily.tsx';
-import { mic, micError } from '../lib/mic.ts';
+import { mic, micError, type Recording } from '../lib/mic.ts';
 import { TUNING } from '../lib/music.ts';
 import { Player } from '../lib/player.ts';
 import type { Song } from '../lib/songs.ts';
-import { getProgress, setSettings, toggleFav, useProgress } from '../lib/store.ts';
+import { getProgress, setProgress, setSettings, toggleFav, useProgress } from '../lib/store.ts';
+import { allTakes, saveClip, saveTake, type Take } from '../lib/takes.ts';
+import { Listen } from '../components/Listen.tsx';
 
-type Result = { reward: Reward; acc: number | null; combo: number; timing: number | null; weak: [number, number] | null; faults: Fault[]; waited: boolean; /** Why a lesson isn’t finished yet */ short: string | null; passed: Passed | null | undefined };
+type Result = { reward: Reward; acc: number | null; combo: number; timing: number | null; weak: [number, number] | null; faults: Fault[]; waited: boolean; /** Why a lesson isn’t finished yet */ short: string | null; passed: Passed | null | undefined; way: Way; speed: number; take?: Take | null };
+/** A note marked wrong, with the sound of it in case that's a mistake */
+type Doubt = { said: string; heard: number | null; due: number; clip: ReturnType<typeof mic.clip> };
 type View = 'highway' | 'tab' | 'words';
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -43,8 +48,12 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
   const [result, setResult] = useState<Result | null>(null);
   const level = useRef<HTMLElement>(null);
   const head = useRef<HTMLElement>(null);
-  const live = useRef({ micOn, climb, seconds: 0, hits: 0, bars: new Set<number>(), loopFrom: [0, 0] });
-  live.current.micOn = micOn; live.current.climb = climb;
+  const canEase = !lesson && song.kind !== 'drill';
+  const [recOn, setRecOn] = useState(pr.rec);
+  const rec = useRef<{ r: Recording; sync: [number, number][]; last: number; way: Way; speed: number } | null>(null), [taping, setTaping] = useState(false);
+  const doubts = useRef(new Map<number, Doubt>()), [lastDoubt, setLastDoubt] = useState<number | null>(null);
+  const live = useRef({ recOn, micOn, climb, seconds: 0, hits: 0, bars: new Set<number>(), loopFrom: [0, 0] });
+  live.current.micOn = micOn; live.current.climb = climb; live.current.recOn = recOn;
   const fav = p.favs.includes(song.id);
 
   // ------------------------------------------------------------- load
@@ -56,6 +65,8 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
     player.onError = (m) => toast(m);
     const first = getProgress().look;
     player.tone = first.sound.tone; player.band = first.sound.band / 100; player.capo = first.practice.capo;
+    const mine = getProgress().ways[song.id];
+    if (canEase && mine) { player.way = mine.way; player.useCapo = mine.capo; }
     player.load(song, host.current!).then(() => {
       if (gone) return;
       if (!player.groups.length) { setState('There are no notes to play in this part.'); return; }
@@ -71,9 +82,9 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
         player.seek(player.bars[player.loop![0]].start);
       }
       setState('ready');
-      if (first.practice.mic || listen) void toggleMic();
+      if (first.practice.mic || first.practice.rec || listen) void toggleMic();
     }).catch((e) => { if (!gone) setState((e as Error).message); });
-    return () => { gone = true; settle(); player.destroy(); mic.stop(); };
+    return () => { gone = true; settle(); void endTake(null); player.destroy(); mic.stop(); };
   }, [player]);
 
   const newJudge = () => new Judge(player.groups, SLACK[getProgress().look.practice.strict] ?? 1);
@@ -94,8 +105,41 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
   }, [onFigures]);
 
   const seenSlip = useRef(0), slipTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Keeps the sound around a note that was marked wrong, until the song is played again. due: when it should have been heard. */
+  const doubt = (i: number, s: NonNullable<ReturnType<Judge['wrongNow']>>, said: string, due: number) => {
+    const keep = () => {
+      const clip = mic.clip(due - 2000, due + 1200);
+      if (!clip) return;
+      const d = doubts.current;
+      d.delete(i); d.set(i, { said, heard: s.kind === 'note' ? s.midi : null, due: clip.data.length / clip.rate - 1.2, clip });
+      if (d.size > 40) d.delete(d.keys().next().value!);
+      setLastDoubt(i);
+    };
+    setTimeout(keep, Math.max(0, due + 1250 - performance.now()));
+  };
+  const sentence = (i: number, s: ReturnType<Judge['wrongNow']>) => { const g = player.groups[i]; return s && g ? say(s, g.chord ? g : { ...g, chord: player.groups.slice(0, i + 1).findLast((x) => x.chord)?.chord }, player.tuning, player.shift) : ''; };
+  /** You did play it. Count it, and keep the sound so the listening can be put right. */
+  const wasRight = (list: number[]) => {
+    const j = judge.current!, d = doubts.current;
+    let kept = 0;
+    for (const i of list) {
+      const x = d.get(i), g = player.groups[i];
+      if (x?.clip && kept < 3) { kept++; void saveClip({ at: Date.now(), song: song.id, way: player.way, said: x.said, want: g.notes.map(({ string, fret, midi }) => ({ string, fret, midi })), heard: x.heard, due: x.due, delay: getProgress().settings.micLatency, rate: x.clip.rate, data: x.clip.data }).catch(() => {}); }
+      d.delete(i);
+      if (player.holding && i === player.cursor) { j.skip(i); player.advance(false); setSlip(null); }
+      else if (j.right(i)) live.current.hits++;
+    }
+    setLastDoubt(null);
+    return kept;
+  };
+  const thatWasRight = () => {
+    if (lastDoubt === null || !doubts.current.has(lastDoubt)) return;
+    const kept = wasRight([lastDoubt]), j = judge.current!;
+    setSlip(null); setHud({ combo: j.combo, acc: player.waiting ? 1 : j.accuracy, any: true });
+    toast(kept ? 'Marked right. The sound is kept in Customize, Mic and backup.' : 'Marked right.', 'check');
+  };
   const tell = (i: number, s: ReturnType<Judge['wrongNow']>, ms: number) => {
-    const g = player.groups[i], text = s ? say(s, g.chord ? g : { ...g, chord: player.groups.slice(0, i + 1).findLast((x) => x.chord)?.chord }, player.tuning) : '';
+    const text = sentence(i, s);
     // In a fast passage, leave each message up long enough to read.
     if (!text || performance.now() - seenSlip.current < 900) return;
     seenSlip.current = performance.now();
@@ -104,11 +148,45 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
   };
   useEffect(() => () => clearTimeout(slipTimer.current), []);
 
-  const restartScore = () => { setSlip(null); judge.current = newJudge(); setHud({ combo: 0, acc: 0, any: false }); setScores(player.bars.map(() => null)); live.current.bars.clear(); };
+  const restartScore = () => { setSlip(null); doubts.current.clear(); setLastDoubt(null); judge.current = newJudge(); setHud({ combo: 0, acc: 0, any: false }); setScores(player.bars.map(() => null)); live.current.bars.clear(); };
+
+  // ------------------------------------------------------------- recording yourself
+  const startTake = () => {
+    const r = mic.record();
+    if (!r) { setRecOn(false); toast('This browser can’t record.'); return; }
+    rec.current = { r, sync: [], last: 0, way: player.way, speed: player.speed };
+    setTaping(true);
+  };
+  /** Stops and keeps the take, unless it's too short to be one. */
+  const endTake = async (acc: number | null, least = 10): Promise<Take | null> => {
+    const x = rec.current;
+    if (!x) return null;
+    rec.current = null; setTaping(false);
+    const seconds = (performance.now() - x.r.started()) / 1000, blob = await x.r.stop();
+    if (!blob || seconds < least || !x.sync.length) return null;
+    try { return await saveTake({ at: Date.now(), song: song.id, title: song.title, way: x.way, speed: x.speed, seconds, acc, sync: x.sync, blob }); }
+    catch { toast('That take couldn’t be saved. The browser’s storage may be full.'); return null; }
+  };
+  const toggleRec = async () => {
+    if (recOn) { setRecOn(false); void endTake(null).then((t) => t && toast('Take kept in My recordings.')); return; }
+    // One take is one time through.
+    if (player.loop) player.setLoop(null);
+    if (player.waiting) setWait(false);
+    setRecOn(true);
+    if (!micOn) await toggleMic();
+  };
+
+  // ------------------------------------------------------------- easy, medium, full
+  const setWay = async (way: Way, capo = player.useCapo, from?: number) => {
+    setProgress((q) => ({ ways: { ...q.ways, [song.id]: { way, capo, at: Date.now() } } }));
+    await player.setWay(way, capo);
+    restartScore();
+    if (from !== undefined) player.seek(from);
+  };
 
   // ------------------------------------------------------------- end of song, end of loop
   player.onEnd = () => {
-    const j = judge.current!, l = live.current;
+    const j = judge.current!, l = live.current, way = player.way;
     const heard = l.bars.size / Math.max(1, player.bars.length);
     if (heard < 0.6) { settle(); player.seek(0); toast('Play it from the top to get the reward.'); restartScore(); return; }
     const scored = l.micOn && !player.waiting && j.hits + j.misses > 0;
@@ -117,15 +195,16 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
     // Start the next song with the delay learned in this one.
     if (j.hits >= 12 && Math.abs(j.lag) > 0.005) { const { micLatency } = getProgress().settings; setSettings({ micLatency: Math.max(0, Math.min(500, Math.round(micLatency + j.lag * 1000))) }); }
     const weak = scored ? worstBars(s) : null, wa = weak && [s[weak[0]], s[weak[1]]].filter((x): x is number => x !== null);
-    if (!player.waiting) log({ k: 'song', id: song.id, acc, speed: player.speed, ...(weak && wa?.length ? { weak: [weak[0], weak[1], wa.reduce((x, y) => x + y) / wa.length] as [number, number, number] } : {}) });
+    if (!player.waiting) log({ k: 'song', id: song.id, acc, speed: player.speed, ...(weak && wa?.length ? { weak: [weak[0], weak[1], wa.reduce((x, y) => x + y) / wa.length] as [number, number, number] } : {}), ...(way < 3 ? { way } : {}) });
     const mid = [...j.timing].sort((a, b) => a - b)[Math.floor(j.timing.length / 2)];
     const seconds = l.seconds;
     settle();
-    const reward = finishSong({ songId: song.id, acc, hits: j.hits, combo: j.bestCombo, speed: player.speed, seconds });
+    const reward = finishSong({ songId: song.id, acc, hits: j.hits, combo: j.bestCombo, speed: player.speed, seconds, easy: way < 3 });
     if (scored) setScores(s);
     const short = lesson ? shortOf(lesson, { acc, speed: player.speed, waited: player.waiting }) : null, passed = lesson && !short ? passStep(lesson.id) : null;
     if (passed) reward.figures = [...reward.figures, ...passed.figures];
-    setResult({ short, passed, reward, acc, combo: j.bestCombo, timing: scored && mid !== undefined ? mid : null, weak, faults: scored ? faults(j, player.groups, player.tuning) : [], waited: player.waiting });
+    setResult({ short, passed, reward, acc, combo: j.bestCombo, timing: scored && mid !== undefined ? mid : null, weak, faults: scored ? faults(j, player.groups, player.tuning, player.shift) : [], waited: player.waiting, way, speed: player.speed });
+    void endTake(acc, 3).then((take) => take && setResult((r) => r && { ...r, take }));
     sfx.win();
   };
   player.onLoop = () => {
@@ -135,7 +214,7 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
     const h = j.hits - l.loopFrom[0], m = j.misses - l.loopFrom[1];
     const acc = h + m ? h / (h + m) : null;
     if (l.micOn) setScores(barScores(player.groups, j.verdict, player.bars.length));
-    if (l.micOn && acc !== null && !player.waiting && b - a < player.bars.length - 1) log({ k: 'bars', id: song.id, from: a, to: b, acc, speed: player.speed });
+    if (l.micOn && acc !== null && !player.waiting && b - a < player.bars.length - 1) log({ k: 'bars', id: song.id, from: a, to: b, acc, speed: player.speed, ...(player.way < 3 ? { way: player.way } : {}) });
     if (timeUp.current && daily !== undefined) { player.pause(); go(`daily/${daily + 1}`); return; }
     j.rewind(player.bars[a].start, player.bars[b].end, mic.frame.attacks);
     l.loopFrom = [j.hits, j.misses];
@@ -159,19 +238,27 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
       // Jumped back: those notes get a fresh chance.
       if (player.time < lastT - 0.3) j.rewind(player.time, Infinity, mic.frame.attacks);
       lastT = player.time;
+      const tk = rec.current;
+      if (tk) {
+        // A take is one unbroken run. A jump, a loop or a stop ends it.
+        const at = (now - tk.r.started()) / 1000, prev = tk.sync.at(-1);
+        if (!player.playing || player.waiting || player.loop || (prev && player.time < prev[1] - 0.5)) void endTake(null).then((t) => t && toast('Take kept in My recordings.'));
+        else if (at >= 0 && now - tk.last > 1000) { tk.last = now; tk.sync.push([at, player.time]); }
+      } else if (l.recOn && l.micOn && player.playing && !player.counting && !player.waiting && !player.loop) startTake();
       if (player.playing && !player.counting) {
         l.seconds += dt;
         const b = player.bars.findIndex((x) => player.time < x.end);
         if (b >= 0 && b !== bar) { bar = b; l.bars.add(b); }
         if (player.waiting) {
           if (heard.some((f) => player.holding && j.waitFor(player.cursor, f))) { l.hits++; player.advance(false); setHud({ combo: j.combo, acc: 1, any: true }); setSlip(null); }
-          else if (player.holding && heard.length) { const s = j.wrongNow(player.cursor); if (s) tell(player.cursor, s, 4000); }
+          else if (player.holding && heard.length) { const s = j.wrongNow(player.cursor); if (s) { tell(player.cursor, s, 4000); doubt(player.cursor, s, sentence(player.cursor, s), mic.frame.attackAt); } }
         } else if (l.micOn) {
           const t = player.time - (getProgress().settings.micLatency / 1000) * player.speed;
           let news = false;
+          const missed = (i: number) => { const s = j.slips[i]; tell(i, s, 2600); if (s) doubt(i, s, sentence(i, s), performance.now() - ((t - j.lag * player.speed - player.groups[i].t) / player.speed) * 1000); };
           // Each sound is judged at the moment it was made, not at the moment this ran.
-          for (const f of heard) { const got = j.feed(t - ((performance.now() - f.at) / 1000) * player.speed, player.speed, f); l.hits += got.hit.length; news ||= !!(got.hit.length + got.miss.length); for (const i of got.miss) tell(i, j.slips[i], 2600); }
-          if (!heard.length) news = !!j.feed(t, player.speed, null).miss.length;
+          for (const f of heard) { const got = j.feed(t - ((performance.now() - f.at) / 1000) * player.speed, player.speed, f); l.hits += got.hit.length; news ||= !!(got.hit.length + got.miss.length); for (const i of got.miss) missed(i); }
+          if (!heard.length) { const m = j.feed(t, player.speed, null).miss; news = !!m.length; m.forEach(missed); }
           if (news) setHud({ combo: j.combo, acc: j.accuracy, any: true });
         }
       }
@@ -209,10 +296,10 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
       const go = (n: number) => player.seek(player.bars[Math.max(0, Math.min(player.bars.length - 1, barAt() + n))].start);
       const act: Record<string, () => void> = {
         play: () => player.toggle(), got: gotIt, prev: () => go(-1), next: () => go(1), slower: () => player.setSpeed(player.speed - 0.05), faster: () => player.setSpeed(player.speed + 0.05),
-        loop: loopHere, metro: () => player.setMetronome(!player.metronome), wait: () => setWait(!player.waiting), mic: () => void toggleMic(), start: () => player.seek(0), exit: onExit,
+        loop: loopHere, metro: () => player.setMetronome(!player.metronome), wait: () => setWait(!player.waiting), mic: () => void toggleMic(), right: thatWasRight, start: () => player.seek(0), exit: onExit,
       };
       const pressed = e.key.length === 1 ? e.key.toLowerCase() : e.key, name = Object.keys(act).find((k) => pr[`key_${k}`] === pressed), f = name && act[name];
-      if (!f || (name === 'got' && !player.holding)) return;
+      if (!f || (name === 'got' && !player.holding) || (name === 'right' && lastDoubt === null)) return;
       // A button that has focus keeps Enter and Space for itself.
       if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest('a') ) return;
       e.preventDefault();
@@ -255,7 +342,7 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
     <main className="play">
       <header className="play-top">
         <button className="round dark" onClick={onExit} aria-label="Back"><Icon n="back" /></button>
-        <div className="play-title"><h1>{song.title}</h1><p>{lesson ? `Lesson goal: ${lesson.goal}` : song.artist}{odd && ready ? ` · tuned ${[...player.tuning].reverse().map((m) => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][m % 12]).join(' ')}` : ''}</p></div>
+        <div className="play-title"><h1>{song.title}</h1><p>{lesson ? `Lesson goal: ${lesson.goal}` : song.artist}{ready && player.neckCapo ? ` · capo on fret ${player.neckCapo}` : ''}{odd && ready ? ` · tuned ${[...player.tuning].reverse().map((m) => ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][m % 12]).join(' ')}` : ''}</p></div>
         <div className="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'highway'} onClick={() => setView('highway')}>Moving</button>
           <button aria-pressed={view === 'tab'} onClick={() => setView('tab')}>Written tab</button>
@@ -282,7 +369,7 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
       <section className="under">
         {o.buddy && <div className="buddy"><Figure id={p.active} playing={player.playing} beat={player.beatSeconds / player.speed} title={nameOf(p, p.active)} /></div>}
         {o.neck && <div className="neck-wrap"><Neck dots={dots} from={range.from} to={range.to} lefty={o.lefty} tuning={player.tuning} /></div>}
-        {o.boxes && (chordNow || chordNext) ? <div className="chords-now">{chordNow && <ChordBox name={chordNow} />}{chordNext && <div className="dim"><ChordBox name={chordNext} /></div>}</div> : null}
+        {o.boxes && (chordNow || chordNext) ? <div className="chords-now">{chordNow && <ChordBox name={chordNow} shape={player.eased?.shapes.get(chordNow)} />}{chordNext && <div className="dim"><ChordBox name={chordNext} shape={player.eased?.shapes.get(chordNext)} /></div>}</div> : null}
       </section>
 
       <footer className="deck" inert={!ready}>
@@ -305,15 +392,17 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
             <div className="presets">{[50, 75, 100].map((s) => <button key={s} aria-pressed={Math.round(player.speed * 100) === s} onClick={() => player.setSpeed(s / 100)}>{s}%</button>)}</div>
           </div>
           <div className="toggles">
+            {canEase && <div className="seg ways" role="group" aria-label="Which version">{([1, 2, 3] as Way[]).map((w) => <button key={w} aria-pressed={player.way === w} onClick={() => { if (w !== player.way) void setWay(w); }} title={['', 'Fewer notes and small chords', 'Most of the notes, no barre chords', 'The song as written'][w]}>{WAYS[w]}</button>)}</div>}
             <button className="tog" aria-pressed={player.waiting} onClick={() => setWait(!player.waiting)} title="Stops at each note until you play it (W)"><Icon n="hand" />Wait for me</button>
             <button className="tog" aria-pressed={!!player.loop} onClick={loopHere} title="Repeat a part. Or drag across the bars above (L)"><Icon n="loop" />{player.loop ? `Bars ${player.loop[0] + 1}–${player.loop[1] + 1}` : 'Loop'}</button>
             {player.loop && !player.waiting && <button className="tog" aria-pressed={climb} onClick={() => { setClimb(!climb); if (!climb && player.speed >= 1) player.setSpeed(0.6); }} title={`Each clean pass gets ${pr.step}% faster`}>Speed up</button>}
             <button className="tog" aria-pressed={player.metronome} onClick={() => player.setMetronome(!player.metronome)} title="Metronome (M)"><Icon n="metro" />Click</button>
             <button className="tog" aria-pressed={player.countIn} onClick={() => player.setCountIn(!player.countIn)}>Count in</button>
+            <button className={`tog tape${taping ? ' live' : ''}`} aria-pressed={recOn} onClick={toggleRec} title="Records what the mic hears, from pressing play until you stop"><Icon n="record" />{taping ? 'Recording' : 'Record'}</button>
             {player.hasAudio && <button className="tog" aria-pressed={player.useAudio} onClick={() => player.setUseAudio(!player.useAudio)}>Original sound</button>}
           </div>
           <div className="side">
-            {player.tracks.length > 1 && <label className="field-inline">Part<select value={player.track} onChange={(e) => { player.setTrack(+e.target.value); restartScore(); }}>{player.tracks.map((t) => <option key={t.index} value={t.index}>{t.name}</option>)}</select></label>}
+            {player.tracks.length > 1 && <label className="field-inline">Part<select value={player.track} onChange={(e) => { void player.setTrack(+e.target.value).then(restartScore); }}>{player.tracks.map((t) => <option key={t.index} value={t.index}>{t.name}</option>)}</select></label>}
             <label className="field-inline" htmlFor="guide"><Icon n="volume" /><span className="sr">Guide volume</span><input id="guide" type="range" min="0" max="100" value={Math.round(player.guide * 100)} onChange={(e) => player.setGuide(+e.target.value / 100)} style={{ '--v': `${player.guide * 100}%` } as React.CSSProperties} /></label>
             <button className={`mic-btn${micOn ? ' on' : ''}`} aria-pressed={micOn} onClick={toggleMic}><Icon n="mic" />{micOn ? 'Listening' : 'Turn on mic'}<i className="meter"><i ref={level} /></i></button>
           </div>
@@ -321,19 +410,34 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
         {micMsg && <p className="err" role="alert">{micMsg}</p>}
         {micOn && player.guide > 0 && !p.settings.headphones && <p className="hint">Playing through speakers? Turn the guide volume down, or the mic will score the app instead of you.</p>}
         {micOn && !(player.guide > 0) && player.tracks.length > 1 && look.sound.band > 0 && !p.settings.headphones && <p className="hint">The rest of the band is on your speakers. Wear headphones so the mic hears only you.</p>}
+        {canEase && player.way < 3 && player.eased?.tip && <p className="hint capo">{player.useCapo ? <>Put a capo on fret {player.eased.tip.fret}. The chords are named by the shape you hold.</> : <>Got a capo? On fret {player.eased.tip.fret} the chords become {listed(player.eased.tip.names)}.</>} <button className="link" onClick={() => void setWay(player.way, !player.useCapo)}>{player.useCapo ? 'Play without it' : 'Use a capo'}</button></p>}
+        {lastDoubt !== null && !running && doubts.current.has(lastDoubt) && <p className="hint">Marked wrong: “{doubts.current.get(lastDoubt)!.said || 'Missed.'}” <button className="link" onClick={thatWasRight}>That was right</button></p>}
         {song.tip && !micMsg && !micOn && <p className="hint">{song.tip}</p>}
       </footer>
 
       {result && <Results song={song} r={result} go={go} next={part ? () => go(`daily/${daily! + 1}`) : undefined} close={() => setResult(null)} exit={onExit}
         again={() => { setResult(null); if (result.short && lesson?.kind === 'play') { if (player.waiting) player.setWaiting(false); player.setSpeed(Math.max(player.speed, lesson.speed / 100)); } restartScore(); player.seek(0); player.play(); }}
         fix={(w) => { setResult(null); restartScore(); player.setLoop(w); player.setSpeed(0.6); setClimb(true); player.seek(player.bars[w[0]].start); }}
+        ease={canEase ? (w) => { setResult(null); void setWay(w, player.useCapo, 0); } : undefined}
+        doubted={(f) => f.at.some((i) => doubts.current.has(i))}
+        forgive={(f) => {
+          const kept = wasRight(f.at), j = judge.current!, s = barScores(player.groups, j.verdict, player.bars.length);
+          correctRun(song.id, j.accuracy, result.speed, result.way < 3);
+          setScores(s);
+          setResult({ ...result, acc: j.accuracy, weak: worstBars(s), faults: result.faults.filter((x) => x !== f), reward: { ...result.reward, stars: starsFor(j.accuracy) } });
+          toast(kept ? 'Marked right. The sound is kept in Customize, Mic and backup.' : 'Marked right.', 'check');
+        }}
         figures={onFigures} />}
     </main>
   );
 }
 
-function Results({ song, r, go, next, again, fix, exit, close, figures }: { song: Song; r: Result; go: (to: string) => void; /** The ten-minute practice goes on */ next?: () => void; again: () => void; fix: (w: [number, number]) => void; exit: () => void; close: () => void; figures: (ids: string[]) => void }) {
+const listed = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} and ${x.at(-1)}` : x[0]);
+
+function Results({ song, r, go, next, again, fix, exit, close, figures, ease, doubted, forgive }: { /** Switch to an easier or harder version */ ease?: (w: Way) => void; /** Is there sound to back up "that was right"? */ doubted: (f: Fault) => boolean; forgive: (f: Fault) => void;  song: Song; r: Result; go: (to: string) => void; /** The ten-minute practice goes on */ next?: () => void; again: () => void; fix: (w: [number, number]) => void; exit: () => void; close: () => void; figures: (ids: string[]) => void }) {
   const done = (f: () => void) => () => { f(); if (r.reward.figures.length) figures(r.reward.figures); };
+  const to = ease ? nextWay(r.way, r.acc, r.speed) : r.way, up = to > r.way && !r.passed;
+  const older = r.take && allTakes().find((t) => t.song === song.id && t.id !== r.take!.id);
   const ms = r.timing === null ? null : Math.round(r.timing * 1000);
   return (
     <Modal title={r.passed?.first ? wonTitle(r.passed) : r.acc === null ? 'You played it through' : ['Keep at it', 'Nice going', 'Great playing', 'Brilliant'][r.reward.stars]} onClose={done(close)}>
@@ -342,9 +446,11 @@ function Results({ song, r, go, next, again, fix, exit, close, figures }: { song
         {r.acc !== null && <><Stars n={r.reward.stars} size={54} />
           <dl className="facts"><div><dt>Right notes</dt><dd>{pct(r.acc)}</dd></div><div><dt>Best run</dt><dd>{r.combo}</dd></div>
             {ms !== null && <div><dt>Timing</dt><dd>{Math.abs(ms) < 25 ? 'On the beat' : `${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`}</dd></div>}</dl></>}
-        {r.faults.length > 0 && <div className="faults"><h3>What to fix</h3><ul>{r.faults.map((f) => <li key={f.text}><b>{f.text}</b><span>{f.count > 1 ? `${f.count} times. ` : ''}{barList(f.bars)}</span></li>)}</ul></div>}
+        {r.faults.length > 0 && <div className="faults"><h3>What to fix</h3><ul>{r.faults.map((f) => <li key={f.text}><b>{f.text}</b><span>{f.count > 1 ? `${f.count} times. ` : ''}{barList(f.bars)}{doubted(f) && <button className="link" onClick={() => forgive(f)}>That was right</button>}</span></li>)}</ul></div>}
+        {r.take && <div className="heard"><h3>Hear yourself back</h3><Listen now={r.take} then={older || undefined} /></div>}
+        {up && <p><b>{r.way === 1 ? 'Easy is easy now. Ready for the medium version?' : 'Ready for the full song?'}</b></p>}
         {r.passed && <Prize won={r.passed} />}
-        {r.short ? <p><b>{r.short}</b></p> : r.acc === null && <p>{r.waited ? 'Every note found. Now try it without waiting.' : r.passed?.first ? 'Turn on the mic next time to get stars for it.' : `Turn on the mic next time and the app will score ${song.title} for you.`}</p>}
+        {r.short ? <p><b>{r.short}</b></p> : r.acc === null && <p>{r.waited ? 'Every note found. Now try it without waiting.' : r.way < 3 ? `Turn on the mic next time, and the app will say when you’re ready for the ${r.way === 1 ? 'medium' : 'full'} version.` : r.passed?.first ? 'Turn on the mic next time to get stars for it.' : `Turn on the mic next time and the app will score ${song.title} for you.`}</p>}
         <ul className="loot">
           <li><Icon n="pick" />{r.reward.picks + (r.passed?.picks ?? 0)} picks</li><li>{r.reward.xp} XP</li>
           {r.reward.record && <li>New best</li>}{r.reward.levelUp && <li>Level {r.reward.levelUp}</li>}
@@ -354,8 +460,10 @@ function Results({ song, r, go, next, again, fix, exit, close, figures }: { song
         <div className="row">
           {next && <button className="btn" onClick={done(next)}>Finish practice</button>}
           {!next && r.passed?.next && <button className="btn" onClick={done(() => go(`lessons/${r.passed!.next!.id}`))}>Next: {r.passed.next.title}</button>}
-          {r.weak && !r.passed && <button className={next ? 'btn ghost' : 'btn'} onClick={() => fix(r.weak!)}>Practice bars {r.weak[0] + 1}–{r.weak[1] + 1}</button>}
-          <button className={r.weak || r.passed?.next || next ? 'btn ghost' : 'btn'} onClick={again}>Play again</button>
+          {up && !next && <button className="btn" onClick={done(() => ease!(to))}>Play {to === 3 ? 'the full song' : 'medium'}</button>}
+          {r.weak && !r.passed && <button className={next || up ? 'btn ghost' : 'btn'} onClick={() => fix(r.weak!)}>Practice bars {r.weak[0] + 1}–{r.weak[1] + 1}</button>}
+          <button className={r.weak || r.passed?.next || next || up ? 'btn ghost' : 'btn'} onClick={again}>Play again</button>
+          {to < r.way && <button className="btn ghost" onClick={done(() => ease!(to))}>Try the {to === 1 ? 'easy' : 'medium'} version</button>}
           <button className="btn ghost" onClick={done(exit)}>Done</button>
         </div>
       </div>

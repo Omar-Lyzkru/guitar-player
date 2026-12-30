@@ -5,6 +5,7 @@
 import type * as AT from '@coderline/alphatab';
 import { assignFingers, assignFrets } from './music.ts';
 import { audio, click, pluck, strum } from './audio.ts';
+import { ease, type Eased, type Way } from './easy.ts';
 import type { Group, StageNote } from './judge.ts';
 import type { Song } from './songs.ts';
 
@@ -103,12 +104,19 @@ export class Player {
   tone = 'song';
   band = 1;
   capo = 0;
+  /** Easy, medium or as written, and whether to use the suggested capo. Set before loading, or with setWay. */
+  way: Way = 3;
+  useCapo = false;
+  eased: Eased | null = null;
+  private song!: Song;
+  private onMidi = () => {};
 
   get mode(): Mode { return this.waiting ? 'wait' : this.useAudio ? 'audio' : 'synth'; }
 
   async load(song: Song, host: HTMLElement) {
     await loadEngine();
     if (this.dead) return;
+    this.song = song;
     shareSound();
     const at = window.alphaTab;
     const api = (this.api = new at.AlphaTabApi(host, {
@@ -154,22 +162,20 @@ export class Player {
     api.playerFinished.on(() => { if (this.mode === 'synth' && !this.loop) this.finish(); });
 
     const loaded = new Promise<void>((ok, no) => {
-      api.midiLoad.on(() => { this.read(); ok(); });
+      api.midiLoad.on(() => { this.read(); this.onMidi(); ok(); });
       api.error.on((e) => no(e));
     });
     api.scoreLoaded.on((s) => {
-      if (!song.file) this.voice(s);
       this.tracks = s.tracks.map((t, index) => ({ index, name: t.name || `Track ${index + 1}` })).filter((_, i) => !s.tracks[i].staves[0]?.isPercussion);
     });
     if (song.file) {
       const score = await readScore(song.file);
+      if (this.dead) return;
       // Start on a six-string guitar part when there is one.
       const guitar = score.tracks.findIndex((t) => t.staves[0]?.tuning.length === 6 && t.playbackInfo.program >= 24 && t.playbackInfo.program <= 31);
       this.track = Math.max(0, guitar >= 0 ? guitar : score.tracks.findIndex((t) => !t.staves[0]?.isPercussion));
-      for (const t of score.tracks) for (const st of t.staves) if (st.isStringed) { st.showTablature = true; st.showStandardNotation = false; }
-      this.voice(score);
-      api.renderScore(score, [this.track]);
-    } else api.tex(song.tex!);
+    }
+    await this.show();
     await loaded;
     if (this.dead) return;
     this.last = performance.now();
@@ -177,6 +183,36 @@ export class Player {
     loop();
     this.onChange();
   }
+
+  /** Opens the song afresh, makes it easier if asked, and puts it on the page. */
+  private async show() {
+    const at = window.alphaTab, song = this.song, settings = new at.Settings();
+    const score = song.file ? await readScore(song.file) : at.importer.ScoreLoader.loadAlphaTex(song.tex!, settings);
+    if (this.dead) return;
+    if (song.file) for (const t of score.tracks) for (const st of t.staves) if (st.isStringed) { st.showTablature = true; st.showStandardNotation = false; }
+    this.eased = this.way < 3 ? ease(score, this.track, this.way as 1 | 2, this.useCapo, at.model.Note, settings) : null;
+    this.voice(score);
+    this.api!.renderScore(score, [this.track]);
+  }
+  private async rebuild(t = this.time) {
+    const loop = this.loop;
+    this.pause();
+    const done = new Promise<void>((ok) => { this.onMidi = ok; });
+    await this.show();
+    if (this.dead) return;
+    await done;
+    this.onMidi = () => {};
+    this.applyGuide();
+    if (loop) this.setLoop(loop);
+    this.seek(t);
+    this.onChange();
+  }
+  /** Switches between the easy, medium and full version. The place in the song stays. */
+  async setWay(way: Way, useCapo = this.useCapo) { this.way = way; this.useCapo = useCapo; await this.rebuild(); }
+  /** The capo this part is written for, if any */
+  get neckCapo() { return this.api?.score?.tracks[this.track]?.staves[0]?.capo ?? 0; }
+  /** Frets everything has moved up by: a capo on the neck, or the guitar's own tuning. */
+  get shift() { return this.capo + this.neckCapo; }
 
   /** What each track was written for, so "As written" can go back to it. */
   private written = new Map<number, number>();
@@ -205,11 +241,12 @@ export class Player {
     this.applyGuide();
   }
 
-  setTrack(index: number) {
+  async setTrack(index: number) {
     const s = this.api?.score;
     if (!s) return;
     this.pause();
     this.track = index;
+    if (this.way < 3) return this.rebuild(0);
     this.voice(s);
     this.api!.renderTracks([s.tracks[index]]);
     this.read();
@@ -227,7 +264,7 @@ export class Player {
     if (staff.isStringed && staff.tuning.length) this.tuning = [...staff.tuning];
     const strings = this.tuning.length;
     this.bars = []; this.groups = []; this.beats = [];
-    let chord = '';
+    let chord = '', due = false;
     cache.masterBars.forEach((mb, b) => {
       this.bars.push({ start: this.toTime(mb.start), end: this.toTime(mb.end), startTick: mb.start, endTick: mb.end });
       const step = (960 * 4) / mb.masterBar.timeSignatureDenominator;
@@ -236,13 +273,16 @@ export class Player {
         const tick = mb.start + beat.playbackStart;
         const notes = beat.notes.filter((n) => !n.isTieDestination && !n.isDead);
         const t = this.toTime(tick), dur = this.toTime(tick + beat.playbackDuration) - t;
-        const mark = beat.chord?.name && beat.chord.name !== chord ? (chord = beat.chord.name) : undefined;
+        if (beat.chord?.name && beat.chord.name !== chord) { chord = beat.chord.name; due = true; }
         const before = this.groups.at(-1);
         for (const n of beat.notes) if (n.isTieDestination && before) before.dur = Math.max(before.dur, t + dur - before.t);
         if (!notes.length) continue;
         const list: StageNote[] = staff.isStringed
           ? notes.map((n) => ({ string: strings - n.string + 1, fret: n.fret, midi: n.realValue + this.capo, finger: 0, ...trickOf(n) }))
           : assignFrets(notes.map((n) => ({ start: 0, dur: 1, midi: n.realValue }))).map((n) => ({ string: n.string, fret: n.fret, midi: n.midi + this.capo, finger: 0 }));
+        // A chord named over a rest belongs to the next thing you play.
+        const mark = due ? chord : undefined;
+        due = false;
         const same = this.groups.find((g) => g.tick === tick);
         if (same) same.notes.push(...list.filter((n) => !same.notes.some((x) => x.string === n.string)));
         else this.groups.push({ i: 0, t, dur, tick, bar: b, notes: list, chord: mark });
@@ -250,7 +290,8 @@ export class Player {
     });
     this.groups.sort((a, b) => a.tick - b.tick);
     const fingers = assignFingers(this.groups.map((g) => g.notes));
-    this.groups.forEach((g, i) => { g.i = i; g.notes.forEach((n, k) => { n.finger = fingers[i][k]; }); });
+    const small = [...(this.eased?.shapes.values() ?? [])], fits = (g: Group) => (g.notes.length > 2 ? small.find((s) => s.frets.filter((f) => f >= 0).length === g.notes.length && g.notes.every((n) => s.frets[6 - n.string] === n.fret)) : undefined);
+    this.groups.forEach((g, i) => { const s = fits(g); g.i = i; g.notes.forEach((n, k) => { n.finger = s ? s.fingers[6 - n.string] : fingers[i][k]; }); });
     this.duration = this.bars.at(-1)?.end ?? 0;
     this.beatSeconds = 60 / (score.tempo || 100);
   }

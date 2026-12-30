@@ -18,6 +18,43 @@ export type MicFrame = {
   attackAt: number;
 };
 
+/** Makes sense of the last 8192 samples. Also used to play a saved clip back through the same ears. */
+export function frameOf(ear: Ear, all: Float32Array, rate: number, now: number, threshold: number): MicFrame {
+  const tail = all.subarray(8192 - 768);
+  let s = 0;
+  for (const v of tail) s += v * v;
+  const level = Math.sqrt(s / tail.length);
+  ear.hear(all, rate, now, threshold);
+  const { attacks, attackAt, fresh, freshChroma, chroma } = ear, loud = level > threshold * 0.6;
+  // A shorter window reacts sooner; low strings need the longer one.
+  const quick = loud ? detectPitch(all.subarray(8192 - 2048), rate, 140) : null;
+  const pitch = quick && quick.clarity > 0.9 ? quick : loud ? detectPitch(all.subarray(4096), rate) : null;
+  const faint = !loud && level > threshold * 0.2 ? detectPitch(all.subarray(4096), rate) : null;
+  return { at: now, level, pitch, faint, chroma, fresh, freshChroma, attacks, attackAt };
+}
+
+/** The last stretch of sound, kept in memory only and written over as it goes. */
+export class Tape {
+  private ring: Float32Array;
+  /** Samples written so far, and the sound clock at the last one */
+  private n = 0; private end = 0;
+  readonly rate: number;
+  constructor(rate: number, seconds = 24) { this.rate = rate; this.ring = new Float32Array(Math.round(rate * seconds)); }
+  add(block: Float32Array, end: number) {
+    for (let i = 0; i < block.length; i++) this.ring[(this.n + i) % this.ring.length] = block[i];
+    this.n += block.length; this.end = end;
+  }
+  /** Sound between two moments on the sound clock, as far as it's still there. */
+  cut(from: number, to: number): Float32Array<ArrayBuffer> {
+    const last = this.n - Math.max(0, Math.round((this.end - to) * this.rate)), first = Math.max(0, this.n - this.ring.length, last - Math.round((to - from) * this.rate));
+    const out = new Float32Array(Math.max(0, last - first));
+    for (let i = 0; i < out.length; i++) out[i] = this.ring[(first + i) % this.ring.length];
+    return out;
+  }
+}
+/** A take being recorded. stop() gives nothing back if there was no sound to keep. */
+export type Recording = { started: () => number; stop: () => Promise<Blob | null> };
+
 export class Mic {
   frame: MicFrame = { at: 0, level: 0, pitch: null, chroma: new Float32Array(12), fresh: [], freshChroma: new Float32Array(12), attacks: 0, attackAt: -1e9 };
   private ear = new Ear();
@@ -30,6 +67,8 @@ export class Mic {
   private last = 0;
   private listeners = new Set<(f: MicFrame) => void>();
   threshold = 0.006;
+  private tape: Tape | null = null;
+  private tapeNode: AudioWorkletNode | null = null;
 
   static devices = async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
 
@@ -47,6 +86,35 @@ export class Mic {
     this.src.connect(this.node);
     const loop = () => { this.tick(c.sampleRate); this.raf = requestAnimationFrame(loop); };
     loop();
+    void this.roll(c).catch(() => {}); // listening works without it
+  }
+
+  private async roll(c: AudioContext) {
+    if (!c.audioWorklet) return;
+    await (worklet ??= c.audioWorklet.addModule('./tape.js'));
+    if (!this.src) return;
+    const node = (this.tapeNode = new AudioWorkletNode(c, 'tape')), tape = (this.tape = new Tape(c.sampleRate));
+    node.port.onmessage = (e) => tape.add(e.data.block, e.data.end);
+    // It never makes a sound. Being connected is what keeps it running.
+    this.src.connect(node).connect(c.destination);
+  }
+  /** What was heard between two moments (performance.now). */
+  clip(from: number, to: number): { rate: number; data: Float32Array<ArrayBuffer> } | null {
+    if (!this.tape) return null;
+    const c = audio(), at = (t: number) => c.currentTime - (performance.now() - t) / 1000, data = this.tape.cut(at(from), at(to));
+    return data.length > this.tape.rate / 2 ? { rate: this.tape.rate, data } : null;
+  }
+  /** Records everything from now until stop. */
+  record(): Recording | null {
+    if (!this.stream || typeof MediaRecorder === 'undefined') return null;
+    const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), parts: Blob[] = [];
+    const rec = new MediaRecorder(this.stream, { mimeType: type, audioBitsPerSecond: 128000 });
+    let t0 = performance.now();
+    const done = new Promise<Blob | null>((ok) => { rec.onstop = () => ok(parts.length ? new Blob(parts, { type: rec.mimeType || type }) : null); rec.onerror = () => ok(null); });
+    rec.onstart = () => { t0 = performance.now(); };
+    rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+    rec.start();
+    return { started: () => t0, stop: () => { if (rec.state !== 'inactive') rec.stop(); return done; } };
   }
 
   /**
@@ -65,18 +133,7 @@ export class Mic {
   }
 
   private read(all: Float32Array, rate: number, now: number) {
-    const tail = all.subarray(8192 - 768);
-    let s = 0;
-    for (const v of tail) s += v * v;
-    const level = Math.sqrt(s / tail.length);
-    this.ear.hear(all, rate, now, this.threshold);
-    const { attacks, attackAt, fresh, freshChroma, chroma } = this.ear;
-    const loud = level > this.threshold * 0.6;
-    // A shorter window reacts sooner; low strings need the longer one.
-    const quick = loud ? detectPitch(all.subarray(8192 - 2048), rate, 140) : null;
-    const pitch = quick && quick.clarity > 0.9 ? quick : loud ? detectPitch(all.subarray(4096), rate) : null;
-    const faint = !loud && level > this.threshold * 0.2 ? detectPitch(all.subarray(4096), rate) : null;
-    this.frame = { at: now, level, pitch, faint, chroma, fresh, freshChroma, attacks, attackAt };
+    this.frame = frameOf(this.ear, all, rate, now, this.threshold);
     this.recent = [...this.recent.slice(-15), this.frame];
     this.listeners.forEach((l) => l(this.frame));
   }
@@ -90,6 +147,7 @@ export class Mic {
   stop() {
     cancelAnimationFrame(this.raf);
     this.src?.disconnect();
+    this.tapeNode?.disconnect(); this.tapeNode = null; this.tape = null;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null; this.src = null; this.node = null;
     this.frame = { ...this.frame, level: 0, pitch: null };
@@ -97,6 +155,7 @@ export class Mic {
   }
 }
 
+let worklet: Promise<void> | null = null;
 export const mic = new Mic();
 export function micError(e: unknown): string {
   const n = (e as Error)?.name;
