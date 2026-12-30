@@ -6,6 +6,7 @@ import { canClaim, claimDaily, DAILY, FIGURES, playedToday, QUEST_PICKS, todaysQ
 import { findSong, useSongs } from '../lib/library.ts';
 import { type Song } from '../lib/songs.ts';
 import { useProgress } from '../lib/store.ts';
+import { LessonCard } from './Lessons.tsx';
 import { SongCard } from './Songs.tsx';
 
 const time = (s: number) => (s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} hours`);
@@ -55,10 +56,11 @@ export function Home({ play, go, onFigures, shop }: { play: (s: Song) => void; g
     </section>,
   };
   const wide: Record<string, () => ReactNode> = {
+    lesson: () => <LessonCard key="lesson" go={go} />,
     gig: () => <section key="gig" className="gig">
       <BandStage ids={band} />
       <div className="gig-text">
-        <p>{p.stats.songs ? 'Up next' : 'Start here'}</p>
+        <p>{p.stats.songs ? 'Up next' : 'Play a song'}</p>
         <h1>{up.title}</h1>
         <p className="by">{up.artist} <Level n={up.level} /></p>
         <div className="row"><button className="btn big" onClick={() => play(up)}><Icon n="play" />Play</button><button className="btn ghost light" onClick={() => setSkip(skip + 1)}>Pick another</button></div>

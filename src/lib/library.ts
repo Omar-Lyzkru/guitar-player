@@ -1,6 +1,6 @@
 /** Songs you added, kept in the browser's database. */
 import { useSyncExternalStore } from 'react';
-import { DRILLS, SONGBOOK, type Song } from './songs.ts';
+import { DRILLS, LESSON_SONGS, SONGBOOK, type Song } from './songs.ts';
 import { getProgress, setProgress, upgrade, type Edit, type Progress } from './store.ts';
 
 let mine: Song[] = [];
@@ -40,7 +40,7 @@ export async function removeSong(id: string) {
   await run('readwrite', (s) => s.delete(id));
 }
 export const mySongs = () => mine;
-export const findSong = (id: string) => all.find((s) => s.id === id) ?? DRILLS.find((s) => s.id === id);
+export const findSong = (id: string) => all.find((s) => s.id === id) ?? DRILLS.find((s) => s.id === id) ?? LESSON_SONGS.find((s) => s.id === id);
 export const useSongs = () => useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, () => all);
 
 // ------------------------------------------------------------- your pictures

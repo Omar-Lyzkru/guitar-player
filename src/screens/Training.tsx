@@ -44,12 +44,13 @@ export function Training({ play, tool, setTool, onFigures }: { play: (s: Song) =
   );
 }
 
-function Tuner() {
+export function Tuner({ onDone }: { onDone?: () => void }) {
   const m = useMic(true);
   const [pinned, setPinned] = useState<number | null>(null);
   const [r, setR] = useState<{ s: number; cents: number; hz: number; age: number } | null>(null);
   const [ok, setOk] = useState<boolean[]>(Array(6).fill(false));
   const pin = useRef(pinned); pin.current = pinned;
+  useEffect(() => { if (ok.every(Boolean)) onDone?.(); }, [ok]);
   useEffect(() => {
     const hist: number[] = [];
     let steady = 0, at = 0;
@@ -90,9 +91,9 @@ function Tuner() {
 
 const SETS: [string, string[]][] = [['Two-finger start', ['Em', 'Am']], ['Campfire', ['G', 'C', 'D', 'Em']], ['Folk', ['C', 'Am', 'F', 'G']], ['Blues', ['E7', 'A7', 'B7']], ['Barre', ['F', 'Bm', 'C', 'G']]];
 
-function ChordGym({ onFigures }: { onFigures: (ids: string[]) => void }) {
+export function ChordGym({ onFigures, first = 0, need, onDone }: { onFigures: (ids: string[]) => void; first?: number; need?: number; onDone?: () => void }) {
   const m = useMic();
-  const [set, setSet] = useState(0);
+  const [set, setSet] = useState(first);
   const [run, setRun] = useState<{ until: number; i: number; n: number } | null>(null);
   const [left, setLeft] = useState(60);
   const [last, setLast] = useState<number | null>(null);
@@ -119,6 +120,7 @@ function ChordGym({ onFigures }: { onFigures: (ids: string[]) => void }) {
         setRun(null); setLast(n); markPractised(); sfx.win();
         const got = bump({ changes: n, seconds: 60 });
         say(got); if (got.figures.length) onFigures(got.figures);
+        if (need && n >= need) onDone?.();
       }
     }, 200);
     return () => clearInterval(t);
@@ -134,7 +136,7 @@ function ChordGym({ onFigures }: { onFigures: (ids: string[]) => void }) {
     <section className="gym">
       <h1>Chord changes</h1>
       <p>Strum the chord you see. Once it rings clean, the next one appears. You have one minute.</p>
-      <div className="chips">{SETS.map(([n, cs], i) => <button key={n} aria-pressed={set === i} disabled={!!run} onClick={() => setSet(i)}>{n}: {cs.join(' ')}</button>)}</div>
+      {!need && <div className="chips">{SETS.map(([n, cs], i) => <button key={n} aria-pressed={set === i} disabled={!!run} onClick={() => setSet(i)}>{n}: {cs.join(' ')}</button>)}</div>}
       <div className="gym-floor">
         <div className="gym-now"><ChordBox name={cur} big />{run && m.on && <div className="bar"><i style={{ width: `${Math.min(100, (fit / 0.52) * 100)}%` }} /></div>}</div>
         <div className="gym-side"><div className="dim"><p>Then</p><ChordBox name={next} /></div>
@@ -146,13 +148,13 @@ function ChordGym({ onFigures }: { onFigures: (ids: string[]) => void }) {
         {run && !m.on && <button className="btn big" onClick={step}>Got it <kbd>Space</kbd></button>}
         {!m.on && <button className="btn dark" onClick={m.start}><Icon n="mic" />Turn on mic</button>}
       </div>
-      {last !== null && <p role="status">{last} changes in a minute. {last >= 40 ? 'That’s performance speed.' : last >= 20 ? 'That’s enough for most slow songs.' : 'Aim for 20 next. Slow and clean gets there faster than rushing.'}</p>}
+      {last !== null && <p role="status">{last} changes in a minute. {need && last < need ? `${need} finishes the lesson, so ${need - last} more.` : last >= 40 ? 'That’s performance speed.' : last >= 20 ? 'That’s enough for most slow songs.' : 'Aim for 20 next. Slow and clean gets there faster than rushing.'}</p>}
       {m.err && <p className="err" role="alert">{m.err}</p>}
     </section>
   );
 }
 
-function NoteFinder({ onFigures }: { onFigures: (ids: string[]) => void }) {
+export function NoteFinder({ onFigures, need, onDone }: { onFigures: (ids: string[]) => void; need?: number; onDone?: () => void }) {
   const m = useMic();
   const p = useProgress();
   const [max, setMax] = useState(5);
@@ -162,6 +164,8 @@ function NoteFinder({ onFigures }: { onFigures: (ids: string[]) => void }) {
   const [goal, setGoal] = useState<FretNote>(() => make());
   const [mark, setMark] = useState<NeckDot[]>([]);
   const [run, setRun] = useState(0);
+  const [found, setFound] = useState(0);
+  useEffect(() => { if (need && found === need) onDone?.(); }, [found]);
   const ref = useRef({ goal, busy: false, used: 0 }); ref.current.goal = goal;
   const name = noteName(TUNING[goal.string - 1] + goal.fret);
   const ordinal = ['', '1st (thinnest)', '2nd', '3rd', '4th', '5th', '6th (thickest)'];
@@ -170,7 +174,7 @@ function NoteFinder({ onFigures }: { onFigures: (ids: string[]) => void }) {
     const g = ref.current.goal;
     ref.current.busy = true;
     setMark([{ ...g, state: 'good', label: noteName(TUNING[g.string - 1] + g.fret) }]);
-    setRun((r) => r + 1); markPractised();
+    setRun((r) => r + 1); setFound((f) => f + 1); markPractised();
     const got = bump({ found: 1 }); say(got); if (got.figures.length) onFigures(got.figures);
     setTimeout(() => { setMark([]); setGoal(make(g)); ref.current.busy = false; ref.current.used = mic.frame.attacks; }, 750);
   };
@@ -190,7 +194,7 @@ function NoteFinder({ onFigures }: { onFigures: (ids: string[]) => void }) {
       <h1>Note finder</h1>
       <p className="ask">Find <b style={{ background: STRING_COLORS[goal.string - 1] }}>{name}</b> on the {ordinal[goal.string]} string</p>
       <div className="neck-dark"><Neck dots={mark} from={0} to={Math.max(7, max)} lefty={p.look.notes.lefty} onPick={pick} /></div>
-      <div className="row"><p className="run"><b>{run}</b> in a row</p>
+      <div className="row"><p className="run">{need ? <><b>{Math.min(found, need)}</b> of {need} found</> : <><b>{run}</b> in a row</>}</p>
         <div className="chips">{[5, 9, 12].map((n) => <button key={n} aria-pressed={max === n} onClick={() => setMax(n)}>Frets 0–{n}</button>)}</div>
         {!m.on ? <button className="btn dark" onClick={m.start}><Icon n="mic" />Answer with your guitar</button> : <button className="btn ghost" onClick={m.stop}>Listening. Turn off</button>}
         <button className="btn ghost" onClick={() => { pluck(TUNING[goal.string - 1] + goal.fret); setMark([{ ...goal, state: 'next', label: name }]); setRun(0); }}>Show me</button></div>

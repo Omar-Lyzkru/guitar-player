@@ -20,7 +20,7 @@ export const BODIES: Opt[] = [['double', 'Double cut'], ['single', 'Single cut']
 const FONTS: Opt[] = [['Shrikhand', 'Shrikhand'], ['Righteous', 'Righteous'], ['Bungee', 'Bungee'], ['Monoton', 'Monoton'], ['Rye', 'Rye'], ['Permanent Marker', 'Marker'], ['Metal Mania', 'Metal Mania'], ['Bebas Neue', 'Bebas Neue'], ['Press Start 2P', '8-bit'], ['Archivo Variable', 'Archivo']];
 const TEXT_FONTS: Opt[] = [['Archivo Variable', 'Archivo'], ['Nunito Variable', 'Nunito'], ['Atkinson Hyperlegible', 'Hyperlegible'], ['OpenDyslexic', 'OpenDyslexic']];
 export const SCENES: Opt[] = [['club', 'Club'], ['arena', 'Arena'], ['theatre', 'Ballet Onstage, Degas'], ['garage', 'Garage'], ['rooftop', 'Rooftop'], ['space', 'Space'], ['campfire', 'Camp Fire, Homer'], ['wave', 'The Great Wave, Hokusai'], ['wheat', 'Wheat Field, Van Gogh'], ['storm', 'Northeaster, Homer'], ['stars', 'Landscape with Stars, Cross'], ['winter', 'Frozen River, Van der Neer'], ['plain', 'No backdrop'], ['mine', 'My photo']];
-export const HOME: Opt[] = [['gig', 'The stage'], ['daily', 'Daily picks'], ['quests', 'Quests'], ['next', 'Next figure'], ['songs', 'Songs'], ['stats', 'My numbers']];
+export const HOME: Opt[] = [['gig', 'The stage'], ['lesson', 'Next lesson'], ['daily', 'Daily picks'], ['quests', 'Quests'], ['next', 'Next figure'], ['songs', 'Songs'], ['stats', 'My numbers']];
 export const RIFFS: Opt[] = [['garage', 'Garage riff'], ['blues', 'Slow blues'], ['surf', 'Surf run'], ['folk', 'Fingerpicking'], ['metal', 'Heavy'], ['none', 'Silence']];
 export const TONES: Opt[] = [['song', 'As written'], ['24', 'Nylon string'], ['25', 'Steel string'], ['26', 'Jazz box'], ['27', 'Clean electric'], ['28', 'Palm muted'], ['29', 'Overdrive'], ['30', 'Distortion'], ['105', 'Banjo'], ['104', 'Sitar'], ['0', 'Piano'], ['12', 'Marimba'], ['80', '8-bit synth'], ['40', 'Violin']];
 
@@ -169,9 +169,9 @@ export const SECTIONS = [
     { name: 'Title screen', items: [
       { k: 'title', t: 'text', label: 'Name of the app', d: 'Guitar Player', max: 28, keep: true, local: true },
       { k: 'enter', t: 'text', label: 'Message at the bottom', d: 'Press any key to plug in', max: 40, keep: true, local: true },
-      { k: 'open', t: 'pick', label: 'First screen', d: 'home', o: [['home', 'Home'], ['songs', 'Songs'], ['favorites', 'Favorites'], ['training', 'Training']], keep: true, local: true },
+      { k: 'open', t: 'pick', label: 'First screen', d: 'home', o: [['home', 'Home'], ['lessons', 'Lessons'], ['songs', 'Songs'], ['favorites', 'Favorites'], ['training', 'Training']], keep: true, local: true },
     ] },
-    { name: 'Home screen', items: [{ k: 'order', t: 'order', label: 'What’s on it, top to bottom', d: 'gig,daily,quests,next,songs', o: HOME, keep: true, local: true }] },
+    { name: 'Home screen', items: [{ k: 'order', t: 'order', label: 'What’s on it, top to bottom', d: 'gig,lesson,daily,quests,next,songs', o: HOME, keep: true, local: true }] },
   ] },
 ] satisfies { id: string; name: string; view: string; groups: Group[] }[] as { id: Sec; name: string; view: 'guitar' | 'you' | 'theme' | 'notes' | 'sound' | ''; groups: Group[] }[];
 

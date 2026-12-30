@@ -1,22 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import * as at from '@coderline/alphatab';
-import { DRILLS, MISCOUNTED, SONGBOOK } from '../src/lib/songs';
+import { DRILLS, LESSON_SONGS, MISCOUNTED, SONGBOOK } from '../src/lib/songs';
 import { keySignature, parseAbc } from '../src/lib/abc';
 import { assignFrets, chordPitchClasses, chordShape, shapeNotes, TUNING } from '../src/lib/music';
 import { detectText, parseChordSheet, songFromText } from '../src/lib/importers';
+import { load } from './load';
 
-export function load(tex: string) {
-  const im = new at.importer.AlphaTexImporter();
-  im.initFromString(tex, new at.Settings());
-  try { return im.readScore(); } catch (e: any) {
-    const c = e.cause ?? e;
-    throw new Error([...(c.lexerDiagnostics?.items ?? []), ...(c.parserDiagnostics?.items ?? []), ...(c.semanticDiagnostics?.items ?? [])].map((d: any) => `${d.message} @${d.start?.line}:${d.start?.col}`).join('; ') || e.message);
-  }
-}
 const midis = (tex: string) => load(tex).tracks[0].staves[0].bars.flatMap((b) => b.voices[0].beats).flatMap((b) => b.notes.filter((n) => !n.isTieDestination).map((n) => n.realValue));
 
 describe('songbook', () => {
-  for (const s of [...SONGBOOK, ...DRILLS]) {
+  for (const s of [...SONGBOOK, ...DRILLS, ...LESSON_SONGS]) {
     it(`${s.title}: loads, every bar is exactly full, frets are playable`, () => {
       const score = load(s.tex!);
       for (const bar of score.tracks[0].staves[0].bars) {

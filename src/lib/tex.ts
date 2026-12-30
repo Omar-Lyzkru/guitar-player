@@ -102,9 +102,9 @@ export function notesToTex(notes: TabNote[], o: TexOptions): string {
 }
 
 /** Strumming part for a chord progression: one entry per bar. */
-export function strumTex(chords: string[], o: TexOptions, pattern: 'down' | 'pop' = 'pop'): string {
+export function strumTex(chords: string[], o: TexOptions, pattern: 'down' | 'pop' | 'half' | 'whole' = 'pop'): string {
   // pop = down, down-up, (miss) up-down-up
-  const steps: [string, string][] = pattern === 'down' ? [['4', 'sd'], ['4', 'sd'], ['4', 'sd'], ['4', 'sd']]
+  const steps: [string, string][] = pattern === 'whole' ? [['1', 'sd']] : pattern === 'half' ? [['2', 'sd'], ['2', 'sd']] : pattern === 'down' ? [['4', 'sd'], ['4', 'sd'], ['4', 'sd'], ['4', 'sd']]
     : [['4', 'sd'], ['8', 'sd'], ['8', 'su'], ['r8', ''], ['8', 'su'], ['8', 'sd'], ['8', 'su']];
   const bars = chords.map((name) => {
     const shape = chordShape(name);
@@ -129,4 +129,10 @@ export function pickTex(chords: string[], pattern: (number | 'b')[], dur: number
     }).join(' ');
   });
   return header(o) + bars.join(' |\n');
+}
+
+/** Adds a second player with the tune, so your part has something to play along to. */
+export function withTune(tex: string, tune: TabNote[], o: TexOptions): string {
+  const bars = notesToTex(tune, { ...o, chords: [] }).slice(header(o).length);
+  return `${tex}\n\\track "Tune" \\staff {tabs} \\instrument ${o.program ?? 27}\n${bars}`;
 }

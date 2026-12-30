@@ -15,13 +15,14 @@ The app opens at http://localhost:5151. Leave the black window open while you pl
 
 ## What's in it
 
+- **Lessons.** A path of 29 steps in six chapters, from naming the strings to your first full song and a bit beyond. Each chapter ends with a gig. Already know some of it? Skip ahead.
 - **Songs.** 22 built-in songs, from first-week melodies to Romanza. Search folk tunes online and play them straight away. Look up any other song and jump to its tab.
 - **Add your own.** Guitar Pro, MusicXML and MIDI files, pasted text tab, or lyrics with chords.
 - **From sound.** Give it a recording and it works out the chords, or writes every note as tab. The AI model runs on your computer, on the graphics chip if it can.
 - **On stage.** Slow down without changing pitch, loop a few bars, speed up a little on each clean pass, or have it wait for each note.
 - **Mic scoring.** Right notes, streaks, stars, early or late, and which bars to work on.
 - **Training.** Tuner, chord-change trainer, note finder, metronome, and 8 drills.
-- **The band.** Daily picks, quests, and 16 characters to unlock, plus your own figure.
+- **The band.** Daily picks, quests, and 17 characters to unlock, plus your own figure.
 - **Your own characters.** Copy a picture anywhere, open **The band** and press `Ctrl+V`. The app cuts out a plain background and puts them on stage. Pictures stay in your browser and are never uploaded.
 - **Customize.** The cog changes nearly everything: your 3D guitar, your figure, colors, fonts, textures, stage, lights, note shapes, string colors, sounds, scoring, keys, and what's on the home screen. Start from 9 ready-made looks, press **Surprise me**, save your own, or swap look codes with a friend.
 
@@ -54,6 +55,7 @@ npm run build   # rebuilds dist/, which is what start.bat and start.sh serve
 | `src/lib/music.ts` | Choosing strings, frets and fingers |
 | `src/lib/transcribe.ts` | Recording to tab |
 | `src/lib/songs.ts` | The songbook. Add songs here |
+| `src/lib/path.ts` | The lesson path: chapters, steps, and what finishes them |
 | `src/lib/game.ts` | Levels, quests, who unlocks when |
 | `src/lib/look.ts` | Every setting in Customize. Add one here and its control appears |
 | `src/components/Chibi.tsx` | The characters, drawn in code |

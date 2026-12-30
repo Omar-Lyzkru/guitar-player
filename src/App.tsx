@@ -4,18 +4,20 @@ import { applyLook } from './lib/apply.ts';
 import { sfx } from './lib/audio.ts';
 import { levelOf, playedToday, rankOf, rollQuests } from './lib/game.ts';
 import { findSong } from './lib/library.ts';
+import { stepOf } from './lib/path.ts';
 import type { Song } from './lib/songs.ts';
 import { getProgress, today, useProgress, yesterday } from './lib/store.ts';
 import { AddSong, type AddStart } from './screens/AddSong.tsx';
 import { Customize } from './screens/Customize.tsx';
 import { addPeople, Figures, Unbox } from './screens/Figures.tsx';
 import { Home } from './screens/Home.tsx';
+import { Lesson, Lessons } from './screens/Lessons.tsx';
 import { Play } from './screens/Play.tsx';
 import { Favorites, Songs } from './screens/Songs.tsx';
 import { Start } from './screens/Start.tsx';
 import { Training, type Tool } from './screens/Training.tsx';
 
-const TABS = [['home', 'Home'], ['songs', 'Songs'], ['favorites', 'Favorites'], ['training', 'Training'], ['figures', 'The band']] as const;
+const TABS = [['home', 'Home'], ['lessons', 'Lessons'], ['songs', 'Songs'], ['favorites', 'Favorites'], ['training', 'Training'], ['figures', 'The band']] as const;
 const readHash = () => location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
 
 export function App() {
@@ -41,11 +43,12 @@ export function App() {
   useEffect(() => { document.title = p.look.home.title || 'Guitar Player'; }, [p.look.home.title]);
 
   const go = useCallback((to: string) => { location.hash = `/${to}`; }, []);
-  const [tab, sub] = route;
+  const [tab, sub, third, slow] = route;
   const song = tab === 'play' && sub ? findSong(sub) : undefined;
+  const step = stepOf((tab === 'play' ? third : tab === 'lessons' ? sub : '') ?? '');
   const play = useCallback((s: Song) => go(`play/${encodeURIComponent(s.id)}`), [go]);
   const onFigures = useCallback((ids: string[]) => setBoxes((b) => [...new Set([...b, ...ids])]), []);
-  const exit = useCallback(() => go(song?.kind === 'drill' ? 'training' : 'songs'), [go, song]);
+  const exit = useCallback(() => go(step ? 'lessons' : song?.kind === 'drill' ? 'training' : 'songs'), [go, song, step]);
   const active = Math.max(0, TABS.findIndex(([id]) => id === tab));
 
   useEffect(() => {
@@ -70,7 +73,7 @@ export function App() {
   return (
     <div className="app" onDragOver={(e) => { if (!song && !add && !shop && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.target === e.currentTarget) setOver(false); }}
       onDrop={(e) => { setOver(false); if (song || add || shop) return; e.preventDefault(); const fs = [...e.dataTransfer.files], f = fs[0]; if (f?.type.startsWith('image/')) void addPeople(fs).then((id) => { setGuest(id); go('figures'); }).catch((x: Error) => toast(x.message)); else if (f) setAdd({ file: f }); }}>
-      {song ? <Play key={song.id} song={song} onExit={exit} onFigures={onFigures} shop={openShop} /> : <>
+      {song ? <Play key={route.join('/')} song={song} lesson={step} slow={!!step && slow === 'slow'} go={go} onExit={exit} onFigures={onFigures} shop={openShop} /> : <>
         <header className="top">
           <a className="logo" href="#/home">{p.look.home.title || 'Guitar Player'}</a>
           <nav className="switch" aria-label="Main" style={{ '--i': active } as React.CSSProperties}>
@@ -85,10 +88,11 @@ export function App() {
           </div>
         </header>
         {active === 0 && <Home play={play} go={go} onFigures={onFigures} shop={openShop} />}
-        {active === 1 && <Songs play={play} add={(a) => setAdd(a ?? {})} />}
-        {active === 2 && <Favorites play={play} go={go} />}
-        {active === 3 && <Training key={sub} play={play} tool={(sub as Tool) || null} setTool={(t) => go(t ? `training/${t}` : 'training')} onFigures={onFigures} />}
-        {active === 4 && <Figures onFigures={onFigures} shop={openShop} dropped={guest} />}
+        {active === 1 && (step ? <Lesson key={step.id} step={step} go={go} onFigures={onFigures} /> : <Lessons go={go} />)}
+        {active === 2 && <Songs play={play} add={(a) => setAdd(a ?? {})} />}
+        {active === 3 && <Favorites play={play} go={go} />}
+        {active === 4 && <Training key={sub} play={play} tool={(sub as Tool) || null} setTool={(t) => go(t ? `training/${t}` : 'training')} onFigures={onFigures} />}
+        {active === 5 && <Figures onFigures={onFigures} shop={openShop} dropped={guest} />}
       </>}
       {add && <AddSong start={add} close={() => setAdd(null)} play={play} onFigures={onFigures} />}
       {shop && <Customize start={shop} close={() => setShop(null)} />}

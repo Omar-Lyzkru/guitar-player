@@ -1,7 +1,7 @@
 /** The built-in songbook. Every melody here is traditional or out of copyright. */
 import { parseAbc, toGuitarRange } from './abc.ts';
 import { assignFrets } from './music.ts';
-import { header, notesToTex, pickTex, strumTex, type ChordMark } from './tex.ts';
+import { header, notesToTex, pickTex, strumTex, withTune, type ChordMark } from './tex.ts';
 
 export type Song = {
   id: string; title: string; artist: string;
@@ -185,6 +185,72 @@ const drills: Song[] = [
     tex: header({ title: 'Hammer-ons and pull-offs', bpm: 72 }) + [3, 2, 1].map((s) => `5.${s}{h}.8 7.${s}.8 5.${s}{h}.8 7.${s}.8 7.${s}{h}.8 5.${s}.8 7.${s}{h}.8 5.${s}.8`).join(' | ') + ' | 5.3.1' }),
   drill({ id: 'd-barre', title: 'F and Bm barre chords', level: 4, bpm: 60, style: 'Chords', tip: 'Roll the index finger slightly onto its side, close to the fret.',
     tex: strumTex(['F', 'F', 'C', 'F', 'Bm', 'Bm', 'G', 'Bm'], { title: 'F and Bm barre chords', bpm: 60 }, 'down') }),
+];
+
+// ------------------------------------------------------------- made for the lesson path
+
+const les = (id: string, title: string, bpm: number, tip: string, tex: string): Song => drill({ id, title, level: 1, bpm, style: 'Lesson', tip, tex });
+const quarters = (...bars: string[]) => bars.map((b) => b.split(' ').map((n) => (/\.\d+\.\d+$/.test(n) ? n : `${n}.4`)).join(' ')).join(' | ');
+const tuneOf = (id: string, abc: string, shift = 0) => {
+  const t = parseAbc(abc);
+  if (t.odd.length) MISCOUNTED[id] = t.odd;
+  return assignFrets(t.notes.map((n) => ({ ...n, midi: n.midi + shift })));
+};
+const again = (tune: ReturnType<typeof tuneOf>, beats: number) => [...tune, ...tune.map((n) => ({ ...n, start: n.start + beats }))];
+
+const SAINTS = tuneOf('l-saints', `M:4/4
+L:1/4
+K:C
+zCEF|G4|zCEF|G4|zCEF|G2E2|C2E2|D4|zEED|C3E|G2G2|F4|z2EF|G2E2|C2D2|C4|`, 7);
+const SAINTS_CHORDS = ['G', 'G', 'G', 'G', 'G', 'G', 'G', 'D', 'D', 'G', 'G', 'C', 'C', 'G', 'D', 'G'];
+const PORCH = ['Em', 'Em', 'Am', 'Am', 'Em', 'Am', 'Em', 'Em'];
+
+export const LESSON_SONGS: Song[] = [
+  les('l-thump', 'The big string', 66, 'Let each note ring right up to the next one.',
+    header({ title: 'The big string', bpm: 66 }) + quarters('0.6.2 0.6.2', '0.6 0.6 0.6 0.6', '0.6.2 0.6.2', '0.6 0.6 0.6 0.6', '0.5.2 0.5.2', '0.5 0.5 0.5 0.5', '0.6 0.6 0.5 0.5', '0.6.1')),
+  les('l-garage', 'Garage Warm-Up', 84, 'Four of the same string, then move. The other guitar has the tune.',
+    withTune(header({ title: 'Garage Warm-Up', bpm: 84 }) + ['6', '6', '5', '5', '6', '6', '4', '4', '5', '5', '6'].map((s) => `0.${s}.4 0.${s}.4 0.${s}.4 0.${s}.4`).join(' | ') + ' | 0.6.1',
+      tuneOf('l-garage', 'M:4/4\nL:1/8\nK:Em\ne2B2G2B2|e4d2B2|c2A2E2A2|c4B2A2|G2B2e2B2|G4A2B2|A2F2D2F2|A4B2A2|c2c2B2A2|e4d2c2|B2G2A2B2|e8|'), { title: 'Garage Warm-Up', bpm: 84 })),
+  les('l-efg', 'E, F and G', 66, 'Open, first fret, third fret. Index finger, then ring finger.',
+    header({ title: 'E, F and G', bpm: 66 }) + quarters('0.1 0.1 1.1 1.1', '3.1 3.1 1.1.2', '0.1 1.1 3.1 1.1', '0.1.1', '3.1 3.1 1.1 0.1', '1.1 1.1 0.1.2', '0.1 1.1 3.1 1.1', '0.1.1')),
+  les('l-bcd', 'B, C and D', 66, 'The same two fingers in the same two frets, one string over.',
+    header({ title: 'B, C and D', bpm: 66 }) + quarters('0.2 0.2 1.2 1.2', '3.2 3.2 1.2.2', '0.2 1.2 3.2 1.2', '0.2.1', '3.2 0.1 3.2 1.2', '0.2 1.2 3.2.2', '0.1 3.2 1.2 0.2', '1.2.1')),
+  les('l-mary', 'Mary Had a Little Lamb', 84, 'Every note is one you already know.',
+    header({ title: 'Mary Had a Little Lamb', bpm: 84 }) + quarters('0.1 3.2 1.2 3.2', '0.1 0.1 0.1.2', '3.2 3.2 3.2.2', '0.1 3.1 3.1.2', '0.1 3.2 1.2 3.2', '0.1 0.1 0.1 0.1', '3.2 3.2 0.1 3.2', '1.2.1')),
+  les('l-walk', 'Low string walk', 76, 'Press right behind the fret, not on top of it.',
+    header({ title: 'Low string walk', bpm: 76, program: 29 }) + quarters('0.6 0.6 3.6 3.6', '5.6 5.6 3.6.2', '0.6 3.6 5.6 3.6', '0.6.1', '0.6 3.6 0.6 5.6', '0.6 3.6 0.6.2', '5.6 3.6 2.6 0.6', '0.6.1')),
+  les('l-eighths', 'Down, up, down, up', 66, 'Your hand swings like a pendulum. It never stops, even on the long notes.',
+    header({ title: 'Down, up, down, up', bpm: 66 }) + ['0.6.4 0.6.4 0.6.8 0.6.8 0.6.4', '0.6.8 0.6.8 0.6.8 0.6.8 0.6.2', '0.5.4 0.5.4 0.5.8 0.5.8 0.5.4', '0.5.8 0.5.8 0.5.8 0.5.8 0.5.2', '0.6.8 0.6.8 3.6.4 0.6.8 0.6.8 3.6.4', '0.6.8 0.6.8 0.6.8 0.6.8 3.6.4 0.6.4', '0.6.8 0.6.8 3.6.4 0.6.8 0.6.8 5.6.4', '0.6.1'].join(' | ')),
+  les('l-em-am', 'Em and Am, one strum each', 60, 'You have four whole beats to get to the next shape.',
+    strumTex(['Em', 'Em', 'Am', 'Am', 'Em', 'Am', 'Em', 'Am', 'Em'], { title: 'Em and Am', bpm: 60 }, 'whole')),
+  les('l-porch', 'Two-Chord Town', 72, 'Two strums a bar. Keep strumming even if a chord comes out messy.',
+    withTune(strumTex([...PORCH, ...PORCH], { title: 'Two-Chord Town', bpm: 72 }, 'half'),
+      tuneOf('l-porch', 'M:4/4\nL:1/8\nK:Em\nB4e4|d2B2G4|A4c4|e2c2A4|B2e2d2B2|c4A4|G2A2B2G2|E8|e4g4|e2d2B4|c4e4|a2e2c4|B2d2e2g2|e4c4|B2A2G2A2|E8|'), { title: 'Two-Chord Town', bpm: 72 })),
+  les('l-g-c', 'G and C, one strum each', 60, 'G hits all six strings. C leaves the thickest one out.',
+    strumTex(['G', 'G', 'C', 'C', 'G', 'C', 'G', 'C', 'G'], { title: 'G and C', bpm: 60 }, 'whole')),
+  les('l-g-d', 'Now add D', 60, 'D only wants the four thinnest strings.',
+    strumTex(['D', 'D', 'G', 'D', 'G', 'D', 'C', 'D', 'G'], { title: 'Now add D', bpm: 60 }, 'whole')),
+  { ...les('l-saints', 'When the Saints Go Marching In', 100, 'The first bar is the singer’s. You come in on “saints”.',
+    withTune(strumTex([...SAINTS_CHORDS, ...SAINTS_CHORDS], { title: 'When the Saints Go Marching In', artist: 'Traditional', bpm: 100 }, 'down').replace(/^((?:\\.*\n)+).*? \|\n/, '$1r.1 |\n'),
+      again(SAINTS, 64), { title: 'When the Saints Go Marching In', artist: 'Traditional', bpm: 100, program: 56 })),
+    artist: 'Traditional',
+    sheet: `          G
+Oh when the saints go marching in
+                               D
+Oh when the saints go marching in
+              G              C
+Oh Lord, I want to be in that number
+          G         D        G
+When the saints go marching in
+
+          G
+Oh when the sun refuse to shine
+                         D
+Oh when the sun refuse to shine
+              G              C
+Oh Lord, I want to be in that number
+          G        D         G
+When the sun refuse to shine` },
 ];
 
 export const SONGBOOK: Song[] = [...melodies, ...written].sort((a, b) => a.level - b.level);

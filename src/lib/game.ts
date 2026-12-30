@@ -78,6 +78,7 @@ export const FIGURES: FigureInfo[] = [
   { id: 'midnight', name: 'Ash', bio: 'Quit smoking nine times this week.', how: 'Play 7 days in a row', goal: 7, have: (p) => p.streak.best },
   { id: 'disco', name: 'Ronnie Glitter', bio: 'Brought the mirror ball from home.', how: 'Claim 7 daily rewards', goal: 7, have: (p) => p.daily.day },
   { id: 'goldie', name: 'Doc Hazard', bio: 'It’s just chemistry. The tone is 99.1% pure.', how: 'Earn 3 stars on 8 songs', goal: 8, have: (p) => Object.values(p.best).filter((b) => b.stars >= 3).length },
+  { id: 'plunk', name: 'Old Plunk', bio: 'Taught everyone you’ve ever heard of. Won’t say who.', how: 'Play your first full song on the lesson path', goal: 1, have: (p) => (p.path.saints && !p.path.saints.skipped ? 1 : 0) },
   { id: 'duck', name: 'Sir Quacksalot', bio: 'Plays by ear. Has no visible ears.', how: 'Trade 120 picks', goal: 120, have: (p) => p.picks, price: 120 },
   { id: 'boo', name: 'Boo', bio: 'Great sustain. Goes straight through the walls.', how: 'Trade 250 picks', goal: 250, have: (p) => p.picks, price: 250 },
   { id: 'king', name: 'Hollywood Hank', bio: 'Was in a very famous TV show. Will tell you about it.', how: 'Trade 500 picks', goal: 500, have: (p) => p.picks, price: 500 },

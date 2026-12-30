@@ -13,6 +13,7 @@ const PATHS: Record<string, ReactNode> = {
   search: <><circle cx="10.5" cy="10.5" r="6" /><path d="m15 15 5.5 5.5" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   back: <path d="M14 5l-7 7 7 7M7 12h13" />,
+  check: <path d="m5 12.5 4.500 4.500L19 7.500" strokeWidth="3.200" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></>,
   gear: <><path d="M10.31 5.10L10.55 2.41L13.45 2.41L13.69 5.10L15.68 5.93L17.76 4.19L19.81 6.24L18.07 8.32L18.90 10.31L21.59 10.55L21.59 13.45L18.90 13.69L18.07 15.68L19.81 17.76L17.76 19.81L15.68 18.07L13.69 18.90L13.45 21.59L10.55 21.59L10.31 18.90L8.32 18.07L6.24 19.81L4.19 17.76L5.93 15.68L5.10 13.69L2.41 13.45L2.41 10.55L5.10 10.31L5.93 8.32L4.19 6.24L6.24 4.19L8.32 5.93Z" /><circle cx="12" cy="12" r="3" /></>,
@@ -99,7 +100,7 @@ export function ChordBox({ name, big }: { name: string; big?: boolean }) {
             <path d={`M${x} 22V106`} stroke="currentColor" strokeWidth="1.500" opacity=".5" />
             {f < 0 && <path d={`M${x - 3.500} 8l7 7m0-7-7 7`} stroke="currentColor" strokeWidth="2" />}
             {f === 0 && <circle cx={x} cy="11.500" r="3.800" fill="none" stroke="currentColor" strokeWidth="2" />}
-            {f > 0 && <g><circle cx={x} cy={11.500 + (f - base + 1) * 21} r="8" fill={STRING_COLORS[5 - i]} /><text x={x} y={15.700 + (f - base + 1) * 21} textAnchor="middle" fontSize="11.500" fontWeight="800" fill="#12231f">{s.fingers[i] || ''}</text></g>}
+            {f > 0 && <g><circle cx={x} cy={11.500 + (f - base + 1) * 21} r="8" fill={STRING_COLORS[5 - i]} stroke="currentColor" strokeWidth="1" /><text x={x} y={15.700 + (f - base + 1) * 21} textAnchor="middle" fontSize="11.500" fontWeight="800" fill="#12231f">{s.fingers[i] || ''}</text></g>}
           </g>;
         })}
       </svg>
