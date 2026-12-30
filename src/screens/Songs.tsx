@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon, Level, LEVELS, Modal, Sleeve, Stars, toast } from '../components/bits.tsx';
-import { removeSong, saveSong, useSongs } from '../lib/library.ts';
+import { bigArt, Cover, Icon, Level, LEVELS, Modal, Stars, toast } from '../components/bits.tsx';
+import { usePic } from '../components/View3D.tsx';
+import { COVERS } from '../lib/covers.ts';
+import { editSong, removeSong, savePic, saveSong, useSongs } from '../lib/library.ts';
 import { fetchTune, searchTracks, searchTunes, tabSites, type Track, type Tune } from '../lib/online.ts';
 import type { Song } from '../lib/songs.ts';
 import { setProgress, useProgress } from '../lib/store.ts';
@@ -15,7 +17,7 @@ export function SongCard({ song, play }: { song: Song; play: (s: Song) => void }
   const b = useProgress().best[song.id];
   return (
     <article className="card">
-      <button className="card-main" onClick={() => play(song)}><span className="art"><Sleeve song={song} /><span className="art-play"><Icon n="play" size={30} /></span></span><h3>{song.title}</h3><p>{song.artist}</p></button>
+      <button className="card-main" onClick={() => play(song)}><span className="art"><Cover song={song} /><span className="art-play"><Icon n="play" size={30} /></span></span><h3>{song.title}</h3><p>{song.artist}</p></button>
       <div className="card-foot">{b?.stars ? <Stars n={b.stars} /> : <Level n={song.level} />}<Fav id={song.id} /></div>
     </article>
   );
@@ -23,11 +25,11 @@ export function SongCard({ song, play }: { song: Song; play: (s: Song) => void }
 
 function Row({ song, play }: { song: Song; play: (s: Song) => void }) {
   const p = useProgress(), b = p.best[song.id], n = p.plays[song.id];
-  const [sure, setSure] = useState(false);
+  const [sure, setSure] = useState(false), [edit, setEdit] = useState(false);
   return (
     <li className="song">
       <button className="song-main" onClick={() => play(song)}>
-        <span className="art"><Sleeve song={song} /></span>
+        <span className="art"><Cover song={song} /></span>
         <span className="song-name"><b>{song.title}</b><span>{song.artist}</span></span>
         <span className="song-style">{song.source === 'songbook' ? song.style : 'Yours'}</span>
         <Level n={song.level} />
@@ -36,8 +38,32 @@ function Row({ song, play }: { song: Song; play: (s: Song) => void }) {
       {song.source !== 'songbook' && (sure
         ? <button className="btn small" onClick={() => { void removeSong(song.id); setProgress((q) => ({ favs: q.favs.filter((x) => x !== song.id) })); }} onBlur={() => setSure(false)}>Delete it?</button>
         : <button className="round" aria-label={`Delete ${song.title}`} onClick={() => setSure(true)}><Icon n="trash" /></button>)}
+      <button className="round" aria-label={`Change cover and details for ${song.title}`} title="Cover and details" onClick={() => setEdit(true)}><Icon n="edit" /></button>
       <Fav id={song.id} />
+      {edit && <EditSong song={song} close={() => setEdit(false)} />}
     </li>
+  );
+}
+
+/** Your own cover, name and notes for a song. */
+function EditSong({ song, close }: { song: Song; close: () => void }) {
+  const e = useProgress().edits[song.id] ?? {}, pic = usePic(e.cover ?? ''), c = COVERS[song.id];
+  const [found, setFound] = useState<Track[] | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const look = async () => { setErr(''); setBusy(true); try { setFound((await searchTracks(`${song.title} ${song.artist}`)).filter((t) => t.art)); } catch (x) { setErr((x as Error).message); } setBusy(false); };
+  const plain = !pic && !e.art && !song.art;
+  return (
+    <Modal title="Cover and details" onClose={close}>
+      <div className="edit-song"><div className="art big"><Cover song={song} /></div><div>
+        {plain && c && <p className="small">{c.art}, by {c.by}. The Metropolitan Museum of Art, public domain.</p>}
+        <div className="row"><label className="btn small">Use my photo<input type="file" accept="image/*" className="sr" onChange={async (x) => { const f = x.target.files?.[0]; x.target.value = ''; if (!f) return; setErr(''); try { editSong(song.id, { cover: await savePic(f) }); } catch (y) { setErr((y as Error).message); } }} /></label>
+          <button className="btn ghost small" onClick={look} disabled={busy}>{busy ? 'Looking…' : 'Find the album cover'}</button>
+          {(e.cover || e.art) && <button className="btn ghost small" onClick={() => editSong(song.id, { cover: '', art: '' })}>Original cover</button>}</div></div></div>
+      {found && (found.length ? <div className="arts">{[...new Map(found.map((t) => [t.art, t])).values()].map((t) => <button key={t.art} onClick={() => { editSong(song.id, { art: t.art, cover: '' }); setFound(null); }} title={`${t.album}, ${t.artist}`}><img src={bigArt(t.art)} alt={`${t.album}, ${t.artist}`} /></button>)}</div> : <p>No covers found for that name.</p>)}
+      <div className="two"><label className="field">Title<input value={e.title ?? song.title} onChange={(x) => editSong(song.id, { title: x.target.value })} /></label><label className="field">Artist<input value={e.artist ?? song.artist} onChange={(x) => editSong(song.id, { artist: x.target.value })} /></label></div>
+      <label className="field">Note to self<textarea className="note" rows={3} value={e.note ?? song.tip ?? ''} onChange={(x) => editSong(song.id, { note: x.target.value })} placeholder="Shown under the song while you play" /></label>
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="btn" onClick={close}>Done</button>
+    </Modal>
   );
 }
 
@@ -94,10 +120,10 @@ export function Songs({ play, add }: { play: (s: Song) => void; add: (a?: AddSta
 }
 
 function FindTab({ t, close, add }: { t: Track; close: () => void; add: (a: AddStart) => void }) {
-  const meta = { title: t.title, artist: t.artist };
+  const meta = { title: t.title, artist: t.artist, art: t.art };
   return (
     <Modal title={t.title} onClose={close}>
-      {t.artist && <p>{t.artist}{t.album && `, from ${t.album}`}</p>}
+      {t.artist && <div className="found">{t.art && <img src={bigArt(t.art)} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}<p>{t.artist}{t.album && `, from ${t.album}`}</p></div>}
       <h3>1. Open a tab site</h3>
       <ul className="plain">{tabSites(t.title, t.artist).map((s) => <li key={s.name}><a href={s.url} target="_blank" rel="noreferrer"><b>{s.name}</b><span>{s.note}</span><Icon n="out" /></a></li>)}</ul>
       <h3>2. Bring it back here</h3>

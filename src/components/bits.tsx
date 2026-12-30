@@ -1,7 +1,10 @@
 /** Small shared pieces: icons, sleeves, chord boxes, pop-ups. */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { chordShape, STRING_COLORS } from '../lib/music.ts';
+import { COVERS } from '../lib/covers.ts';
 import type { Song } from '../lib/songs.ts';
+import { useProgress } from '../lib/store.ts';
+import { usePic } from './View3D.tsx';
 
 const PATHS: Record<string, ReactNode> = {
   play: <path d="M7 4.5v15l13-7.5Z" fill="currentColor" stroke="none" />,
@@ -12,7 +15,7 @@ const PATHS: Record<string, ReactNode> = {
   back: <path d="M14 5l-7 7 7 7M7 12h13" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></>,
-  gear: <><circle cx="12" cy="12" r="3.2" /><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.2 2.2m8.4 8.4 2.2 2.2m0-12.8-2.2 2.2m-8.4 8.4-2.2 2.2" /></>,
+  gear: <><path d="M10.31 5.10L10.55 2.41L13.45 2.41L13.69 5.10L15.68 5.93L17.76 4.19L19.81 6.24L18.07 8.32L18.90 10.31L21.59 10.55L21.59 13.45L18.90 13.69L18.07 15.68L19.81 17.76L17.76 19.81L15.68 18.07L13.69 18.90L13.45 21.59L10.55 21.59L10.31 18.90L8.32 18.07L6.24 19.81L4.19 17.76L5.93 15.68L5.10 13.69L2.41 13.45L2.41 10.55L5.10 10.31L5.93 8.32L4.19 6.24L6.24 4.19L8.32 5.93Z" /><circle cx="12" cy="12" r="3" /></>,
   loop: <path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1m3 10-3-3 3-3m-3 3h12a4 4 0 0 0 4-4v-1" />,
   metro: <path d="M8.5 3h7L20 21H4ZM12 15l6-9M6 15h12" />,
   flame: <path d="M12 3c1 4 6 6 6 11.5A6 6 0 0 1 6 14.500c0-2.500 1.500-4 2.500-5 .3 1.500 1 2.300 2 2.500C10 9 10.500 6 12 3Z" fill="currentColor" stroke="none" />,
@@ -22,6 +25,17 @@ const PATHS: Record<string, ReactNode> = {
   trash: <path d="M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13" />,
   out: <path d="M14 4h6v6m0-6-9 9M18 14v6H4V6h6" />,
   lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
+  undo: <path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-4" />,
+  dice: <><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M8.500 8.500h.01m7 0h.01M12 12h.01M8.500 15.500h.01m7 0h.01" strokeWidth="3" /></>,
+  up: <path d="m6 14 6-6 6 6" />, down: <path d="m6 10 6 6 6-6" />,
+  edit: <path d="M4 20h4L19.500 8.500l-4-4L4 16Zm9.500-13.500 4 4" />,
+  spark: <path d="M12 3v5m0 8v5M3 12h5m8 0h5M6 6l3 3m6 6 3 3M18 6l-3 3m-6 6-3 3" />,
+  guitar: <path d="M19 3.500 21 5.500M20 4.500l-8 8m-1.500-3c-1.500-1.500-4-.8-4.500 1.200-.3 1.300-1 1.500-1.800 2A4.300 4.300 0 0 0 11.300 20c.5-.8.700-1.500 2-1.800 2-.5 2.700-3 1.200-4.500Z" />,
+  face: <><circle cx="12" cy="12" r="8.500" /><path d="M9 10h.01m6 0h.01" strokeWidth="3" /><path d="M8.500 14.500a4.500 4.500 0 0 0 7 0" /></>,
+  brush: <path d="M20 4c-5 1-9 5-11 9l2 2c4-2 8-6 9-11ZM8 14c-2.500 0-3 2-3 3.500 0 1-.700 1.800-1.500 2.500 4 .5 7-1 7-4" />,
+  lamp: <path d="M8 3h8l1.500 7h-11ZM8.500 13 5 20m10.500-7 3.500 7M12 13v7" />,
+  notes: <path d="M9 18V6l10-2v11M9 9.500 19 7.500M9 18a2.500 2.500 0 1 1-2.500-2.500A2.500 2.500 0 0 1 9 18Zm10-3a2.500 2.500 0 1 1-2.500-2.500A2.500 2.500 0 0 1 19 15Z" />,
+  home: <path d="m4 11 8-7 8 7v9h-5v-6H9v6H4Z" />,
   volume: <path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Zm11.500-1a5 5 0 0 1 0 7M18 6a8.500 8.500 0 0 1 0 12" />,
 };
 export const Icon = ({ n, size = 20, fill }: { n: string; size?: number; fill?: boolean }) => (
@@ -57,6 +71,14 @@ export function Sleeve({ song }: { song: Pick<Song, 'id' | 'style'> }) {
     </svg>
   );
 }
+
+/** The picture for a song: yours, then the album's, then a painting, then a drawn sleeve. */
+export function Cover({ song }: { song: Pick<Song, 'id' | 'style' | 'art'> }) {
+  const e = useProgress().edits[song.id], mine = usePic(e?.cover ?? ''), art = e?.art || song.art;
+  const src = mine || (art ? bigArt(art) : COVERS[song.id] ? `./covers/${song.id}.webp` : ''), [bad, setBad] = useState('');
+  return src && bad !== src ? <img className="sleeve photo" src={src} alt="" width="480" height="480" loading="lazy" draggable={false} onError={() => setBad(src)} /> : <Sleeve song={song} />;
+}
+export const bigArt = (u: string) => (/^https:\/\/[\w.-]+\.mzstatic\.com\//.test(u) ? u.replace(/\/\d+x\d+bb\./, '/600x600bb.') : '');
 
 // ------------------------------------------------------------- chord box
 

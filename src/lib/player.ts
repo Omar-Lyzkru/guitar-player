@@ -4,7 +4,7 @@
  */
 import type * as AT from '@coderline/alphatab';
 import { assignFingers, assignFrets } from './music.ts';
-import { click, pluck, strum } from './audio.ts';
+import { audio, click, pluck, strum } from './audio.ts';
 import type { Group } from './judge.ts';
 import type { Song } from './songs.ts';
 
@@ -28,6 +28,7 @@ export async function readScore(data: ArrayBuffer): Promise<AT.model.Score> {
 }
 
 export type Bar = { start: number; end: number; startTick: number; endTick: number };
+type Beat = { t: number; first: boolean };
 export type TrackInfo = { index: number; name: string };
 type Mode = 'synth' | 'audio' | 'wait';
 
@@ -69,7 +70,12 @@ export class Player {
   private dead = false;
   private countTimer: ReturnType<typeof setTimeout>[] = [];
   private offset = 0;
-  private lastBeat = -1;
+  private beats: Beat[] = [];
+  private nextBeat = 0;
+  /** Set before loading: instrument for your part, volume of the others, frets up or down. */
+  tone = 'song';
+  band = 1;
+  capo = 0;
 
   get mode(): Mode { return this.waiting ? 'wait' : this.useAudio ? 'audio' : 'synth'; }
 
@@ -102,12 +108,12 @@ export class Player {
       this.el.addEventListener('ended', () => this.finish());
     }
 
-    api.playerReady.on(() => { this.ready = true; api.metronomeVolume = this.metronome ? 1 : 0; api.countInVolume = this.countIn ? 1 : 0; this.applyGuide(); this.onChange(); });
+    api.playerReady.on(() => { this.ready = true; api.metronomeVolume = 0; api.countInVolume = 0; this.applyGuide(); this.onChange(); });
     api.playerPositionChanged.on((e) => {
       if (!api.tickCache || !this.bars.length) return; // fires once before any song is loaded
       if (this.mode !== 'synth') { if (e.isSeek && !this.selfSeek) this.jump(this.toTime(e.currentTick)); return; }
       const t = this.toTime(e.currentTick);
-      if (this.playing && t < this.sync.t - 0.3 && this.loop) { this.time = t; this.onLoop(); }
+      if (this.playing && t < this.sync.t - 0.3 && this.loop) { this.time = t; this.nextBeat = Math.max(0, this.beats.findIndex((b) => b.t >= t - 0.001)); this.onLoop(); }
       this.sync = { t, at: performance.now() };
       this.counting = false;
       if (!this.playing) this.time = t;
@@ -124,6 +130,7 @@ export class Player {
       api.error.on((e) => no(e));
     });
     api.scoreLoaded.on((s) => {
+      if (!song.file) this.voice(s);
       this.tracks = s.tracks.map((t, index) => ({ index, name: t.name || `Track ${index + 1}` })).filter((_, i) => !s.tracks[i].staves[0]?.isPercussion);
     });
     if (song.file) {
@@ -132,6 +139,7 @@ export class Player {
       const guitar = score.tracks.findIndex((t) => t.staves[0]?.tuning.length === 6 && t.playbackInfo.program >= 24 && t.playbackInfo.program <= 31);
       this.track = Math.max(0, guitar >= 0 ? guitar : score.tracks.findIndex((t) => !t.staves[0]?.isPercussion));
       for (const t of score.tracks) for (const st of t.staves) if (st.isStringed) { st.showTablature = true; st.showStandardNotation = false; }
+      this.voice(score);
       api.renderScore(score, [this.track]);
     } else api.tex(song.tex!);
     await loaded;
@@ -142,11 +150,39 @@ export class Player {
     this.onChange();
   }
 
+  /** What each track was written for, so "As written" can go back to it. */
+  private written = new Map<number, number>();
+  /** Swap the instrument on your part. */
+  private voice(s: AT.model.Score) {
+    s.tracks.forEach((t, i) => {
+      if (!this.written.has(i)) this.written.set(i, t.playbackInfo.program);
+      const mine = i === this.track && this.tone !== 'song' && !t.staves[0]?.isPercussion, program = mine ? +this.tone : this.written.get(i)!;
+      t.playbackInfo.program = program;
+      if (mine) for (const st of t.staves) for (const b of st.bars) for (const v of b.voices) for (const beat of v.beats) beat.automations = beat.automations.filter((a) => a.type !== window.alphaTab.model.AutomationType.Instrument);
+    });
+  }
+  setTone(tone: string) {
+    if (tone === this.tone) return;
+    this.tone = tone;
+    const s = this.api?.score;
+    if (!s || !this.groups.length) return;
+    this.swap(() => { this.voice(s); this.api!.loadMidiForScore(); this.applyGuide(); });
+  }
+  setBand(v: number) { this.band = v; this.applyGuide(); }
+  setCapo(n: number) {
+    const d = n - this.capo;
+    if (!d) return;
+    this.capo = n;
+    for (const g of this.groups) for (const x of g.notes) x.midi += d;
+    this.applyGuide();
+  }
+
   setTrack(index: number) {
     const s = this.api?.score;
     if (!s) return;
     this.pause();
     this.track = index;
+    this.voice(s);
     this.api!.renderTracks([s.tracks[index]]);
     this.read();
     this.applyGuide();
@@ -162,10 +198,12 @@ export class Player {
     const staff = score.tracks[this.track].staves[0];
     if (staff.isStringed && staff.tuning.length) this.tuning = [...staff.tuning];
     const strings = this.tuning.length;
-    this.bars = []; this.groups = [];
+    this.bars = []; this.groups = []; this.beats = [];
     let chord = '';
     cache.masterBars.forEach((mb, b) => {
       this.bars.push({ start: this.toTime(mb.start), end: this.toTime(mb.end), startTick: mb.start, endTick: mb.end });
+      const step = (960 * 4) / mb.masterBar.timeSignatureDenominator;
+      for (let k = mb.start; k < mb.end - 1; k += step) this.beats.push({ t: this.toTime(k), first: k === mb.start });
       for (const voice of staff.bars[mb.masterBar.index]?.voices ?? []) for (const beat of voice.beats) {
         const tick = mb.start + beat.playbackStart;
         const notes = beat.notes.filter((n) => !n.isTieDestination && !n.isDead);
@@ -175,8 +213,8 @@ export class Player {
         for (const n of beat.notes) if (n.isTieDestination && before) before.dur = Math.max(before.dur, t + dur - before.t);
         if (!notes.length) continue;
         const list = staff.isStringed
-          ? notes.map((n) => ({ string: strings - n.string + 1, fret: n.fret, midi: n.realValue, finger: 0 }))
-          : assignFrets(notes.map((n) => ({ start: 0, dur: 1, midi: n.realValue }))).map((n) => ({ string: n.string, fret: n.fret, midi: n.midi, finger: 0 }));
+          ? notes.map((n) => ({ string: strings - n.string + 1, fret: n.fret, midi: n.realValue + this.capo, finger: 0 }))
+          : assignFrets(notes.map((n) => ({ start: 0, dur: 1, midi: n.realValue }))).map((n) => ({ string: n.string, fret: n.fret, midi: n.midi + this.capo, finger: 0 }));
         const same = this.groups.find((g) => g.tick === tick);
         if (same) same.notes.push(...list.filter((n) => !same.notes.some((x) => x.string === n.string)));
         else this.groups.push({ i: 0, t, dur, tick, bar: b, notes: list, chord: mark });
@@ -195,6 +233,7 @@ export class Player {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (!this.playing || this.counting) return;
+    if (this.metronome && this.mode !== 'wait') this.tock();
     const end = this.loop ? this.bars[this.loop[1]].end : this.duration;
     if (this.mode === 'synth') {
       const since = (now - this.sync.at) / 1000;
@@ -206,8 +245,6 @@ export class Player {
     if (this.mode === 'audio') {
       const target = this.el!.currentTime - this.offset, gap = target - this.time;
       this.time = Math.abs(gap) > 0.15 ? target : this.time + dt * this.speed + gap * 0.08;
-      const beat = Math.floor(this.time / this.beatSeconds);
-      if (beat !== this.lastBeat) { this.lastBeat = beat; if (this.metronome && beat >= 0) click(beat % 4 === 0); }
       this.follow();
       if (this.loop && this.time >= end) { this.jump(this.bars[this.loop[0]].start); this.onLoop(); }
       else if (this.time >= end) this.finish();
@@ -220,6 +257,26 @@ export class Player {
     if (this.time >= end) {
       if (this.loop) { this.jump(this.bars[this.loop[0]].start); this.onLoop(); } else this.finish();
     }
+  }
+
+  /** Clicks are handed to the sound card slightly early, so they land on the beat however busy the screen is. */
+  private tock() {
+    const end = this.loop ? this.bars[this.loop[1]].end : this.duration;
+    while (this.nextBeat < this.beats.length && this.beats[this.nextBeat].t < this.time - 0.05) this.nextBeat++;
+    const b = this.beats[this.nextBeat];
+    if (!b || b.t >= end - 0.001) return;
+    const wait = (b.t - this.time) / this.speed;
+    if (wait < 0.09) { click(b.first, audio().currentTime + Math.max(0, wait)); this.nextBeat++; }
+  }
+  /** One bar of clicks, then go. */
+  private countThen(go: () => void) {
+    if (!this.countIn) { go(); return; }
+    this.counting = true;
+    const i = Math.max(0, this.bars.findIndex((b) => this.time < b.end - 0.01)), b = this.bars[i];
+    const inBar = Math.max(1, this.beats.filter((x) => x.t >= b.start - 0.001 && x.t < b.end - 0.001).length), n = inBar < 3 ? inBar * 2 : inBar;
+    const gap = ((b.end - b.start) / inBar / this.speed) * 1000;
+    this.countTimer = Array.from({ length: n }, (_, k) => setTimeout(() => click(k === 0), k * gap));
+    this.countTimer.push(setTimeout(go, n * gap));
   }
 
   private selfSeek = false;
@@ -255,25 +312,19 @@ export class Player {
     if (this.mode === 'synth') {
       if (!this.ready) return;
       this.sync = { t: this.time, at: -1e9 };
-      this.counting = this.countIn;
-      this.api!.play();
+      this.countThen(() => { this.api!.play(); });
+      this.onChange();
       return;
     }
     this.playing = true;
     if (this.mode === 'audio') {
-      this.lastBeat = Math.floor(this.time / this.beatSeconds);
       const go = () => {
         this.counting = false;
         this.el!.playbackRate = this.speed;
         this.el!.currentTime = Math.max(0, this.time + this.offset);
         this.el!.play().catch(() => { this.playing = false; this.onError('The recording didn’t start. Press play again.'); this.onChange(); });
       };
-      if (this.countIn) {
-        this.counting = true;
-        const gap = (this.beatSeconds / this.speed) * 1000;
-        this.countTimer = [0, 1, 2, 3].map((i) => setTimeout(() => click(i === 0), i * gap));
-        this.countTimer.push(setTimeout(go, 4 * gap));
-      } else go();
+      this.countThen(go);
     } else this.cursor = Math.max(0, this.groups.findIndex((g) => g.t >= this.time - 0.01));
     this.onChange();
   }
@@ -292,6 +343,7 @@ export class Player {
     this.time = t;
     this.cursor = Math.max(0, this.groups.findIndex((g) => g.t >= t - 0.01));
     this.lastFollow = -1;
+    this.nextBeat = Math.max(0, this.beats.findIndex((b) => b.t >= t - 0.001));
     if (this.mode === 'audio' && this.el) this.el.currentTime = Math.max(0, t + this.offset);
   }
   seek(t: number) {
@@ -328,8 +380,8 @@ export class Player {
   private swap(change: () => void) { const t = this.time; this.pause(); change(); this.seek(t); }
   setWaiting(on: boolean) { this.swap(() => { this.waiting = on; }); }
   setUseAudio(on: boolean) { this.swap(() => { this.useAudio = on && this.hasAudio; }); }
-  setMetronome(on: boolean) { this.metronome = on; if (this.api && this.ready) this.api.metronomeVolume = on ? 1 : 0; this.onChange(); }
-  setCountIn(on: boolean) { this.countIn = on; if (this.api && this.ready) this.api.countInVolume = on ? 1 : 0; this.onChange(); }
+  setMetronome(on: boolean) { this.metronome = on; this.nextBeat = Math.max(0, this.beats.findIndex((b) => b.t >= this.time)); this.onChange(); }
+  setCountIn(on: boolean) { this.countIn = on; this.onChange(); }
 
   /** How loud the app plays your part. */
   get guide() { return this.guideVolume; }
@@ -337,7 +389,9 @@ export class Player {
   private applyGuide() {
     const s = this.api?.score;
     if (!s || !this.ready) return;
-    s.tracks.forEach((t, i) => this.api!.changeTrackVolume([t], i === this.track ? this.guideVolume : 1));
+    s.tracks.forEach((t, i) => this.api!.changeTrackVolume([t], i === this.track ? this.guideVolume : this.band));
+    const pitched = s.tracks.filter((t) => !t.staves[0]?.isPercussion);
+    this.api!.changeTrackTranspositionPitch(pitched, this.capo);
     if (this.el) this.el.volume = this.guideVolume;
   }
 

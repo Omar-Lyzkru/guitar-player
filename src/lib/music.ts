@@ -6,8 +6,11 @@ export const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#'
 export const STRING_COLORS = ['#b678f2', '#3ecb7c', '#ff9440', '#41a8ff', '#ffd23f', '#ff5a4d'];
 
 export const noteName = (midi: number) => NAMES[((Math.round(midi) % 12) + 12) % 12];
-export const midiToHz = (m: number) => 440 * 2 ** ((m - 69) / 12);
-export const hzToMidi = (hz: number) => 69 + 12 * Math.log2(hz / 440);
+/** What A is tuned to. Changed on the Customize screen. */
+let a4 = 440;
+export const setA4 = (hz: number) => { a4 = hz; };
+export const midiToHz = (m: number) => a4 * 2 ** ((m - 69) / 12);
+export const hzToMidi = (hz: number) => 69 + 12 * Math.log2(hz / a4);
 
 /** string: 1 = high E … 6 = low E */
 export type FretNote = { string: number; fret: number };

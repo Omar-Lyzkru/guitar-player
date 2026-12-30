@@ -10,7 +10,7 @@ import type { Song } from '../lib/songs.ts';
 import { getProgress } from '../lib/store.ts';
 
 export type AddTab = 'file' | 'paste' | 'record';
-export type AddStart = { tab?: AddTab; title?: string; artist?: string; file?: File };
+export type AddStart = { tab?: AddTab; title?: string; artist?: string; art?: string; file?: File };
 const TAB_FILES = /\.(gp|gpx|gp3|gp4|gp5|gtp|xml|mxl|musicxml|capx|cap)$/i, MIDI = /\.(mid|midi)$/i, SOUND = /\.(mp3|wav|ogg|oga|flac|m4a|aac|webm|opus)$/i;
 const nameOf = (f: File) => f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
 
@@ -36,7 +36,7 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
   useEffect(() => () => recRef.current?.stop(), []);
 
   const save = async (s: Song, ownTitle: unknown = false) => {
-    const full = { ...s, title: (!ownTitle && title.trim()) || s.title, artist: artist.trim() || s.artist };
+    const full = { ...s, title: (!ownTitle && title.trim()) || s.title, artist: artist.trim() || s.artist, ...(start.art ? { art: start.art } : {}) };
     await saveSong(full).catch(() => setErr('Saved for now, but this browser is out of space, so it won’t be here next time.'));
     const got = bump({ imports: 1 });
     close();

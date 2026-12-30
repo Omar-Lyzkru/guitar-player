@@ -19,7 +19,8 @@ export class Judge {
   private lastMidi = -1;
   private next = 0;
 
-  constructor(private groups: Group[]) { this.verdict = groups.map(() => null); }
+  /** slack: 1 is normal, more forgives more. */
+  constructor(private groups: Group[], private slack = 1) { this.verdict = groups.map(() => null); }
 
   /** Forget everything between two times, so a loop can be judged again. */
   rewind(from: number, to: number, attacks: number) {
@@ -53,9 +54,9 @@ export class Judge {
     const out = { hit: [] as number[], miss: [] as number[] };
     for (let i = this.next; i < this.groups.length; i++) {
       const g = this.groups[i];
-      if (g.t - t > EARLY * speed) break;
+      if (g.t - t > EARLY * this.slack * speed) break;
       if (this.verdict[i]) { if (i === this.next) this.next++; continue; }
-      const late = (g.notes.length > 1 ? LATE_CHORD : LATE) * speed;
+      const late = (g.notes.length > 1 ? LATE_CHORD : LATE) * this.slack * speed;
       if (t - g.t > late) {
         this.verdict[i] = 'miss'; this.misses++; this.combo = 0; out.miss.push(i);
         if (i === this.next) this.next++;

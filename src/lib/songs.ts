@@ -21,6 +21,8 @@ export type Song = {
   offset?: number;
   /** Chords-over-lyrics text */
   sheet?: string;
+  /** Album picture from the song lookup */
+  art?: string;
   addedAt?: number;
 };
 

@@ -189,7 +189,7 @@ function NoteFinder({ onFigures }: { onFigures: (ids: string[]) => void }) {
     <section>
       <h1>Note finder</h1>
       <p className="ask">Find <b style={{ background: STRING_COLORS[goal.string - 1] }}>{name}</b> on the {ordinal[goal.string]} string</p>
-      <div className="neck-dark"><Neck dots={mark} from={0} to={Math.max(7, max)} lefty={p.settings.leftHanded} onPick={pick} /></div>
+      <div className="neck-dark"><Neck dots={mark} from={0} to={Math.max(7, max)} lefty={p.look.notes.lefty} onPick={pick} /></div>
       <div className="row"><p className="run"><b>{run}</b> in a row</p>
         <div className="chips">{[5, 9, 12].map((n) => <button key={n} aria-pressed={max === n} onClick={() => setMax(n)}>Frets 0–{n}</button>)}</div>
         {!m.on ? <button className="btn dark" onClick={m.start}><Icon n="mic" />Answer with your guitar</button> : <button className="btn ghost" onClick={m.stop}>Listening. Turn off</button>}

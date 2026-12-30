@@ -1,10 +1,12 @@
 /** Progress and settings. Saved in this browser after every change. */
 import { useSyncExternalStore } from 'react';
+import { cleanLook, DEFAULT, type Look, type Sec } from './look.ts';
 
 export type Best = { acc: number; stars: number; speed: number };
-export type Settings = {
-  micDevice: string; micLatency: number; leftHanded: boolean; uiSound: boolean; headphones: boolean;
-};
+export type Settings = { micDevice: string; micLatency: number; headphones: boolean };
+/** Your own name, picture and notes for a song. */
+export type Mate = { id: string; name: string; pic: string; raw: string; cut: boolean; axe?: boolean };
+export type Edit = { title?: string; artist?: string; note?: string; /** A photo of yours, by id */ cover?: string; /** An album picture found online */ art?: string };
 export type Progress = {
   v: 1; xp: number; picks: number;
   streak: { last: string; count: number; best: number };
@@ -16,6 +18,14 @@ export type Progress = {
   stats: { hits: number; seconds: number; songs: number; combo: number; changes: number; found: number; imports: number; loops: number };
   quests: { date: string; done: string[]; base: Record<string, number> };
   settings: Settings;
+  /** Characters you added from your own pictures. `raw` keeps the background. */
+  crew: Mate[];
+  /** Who stands behind the front figure, if you've chosen. */
+  lineup: string[];
+  look: Look; looks: { name: string; look: Look }[];
+  edits: Record<string, Edit>;
+  /** Seconds played on one day */
+  today: { date: string; seconds: number };
 };
 
 const KEY = 'guitar-player';
@@ -24,16 +34,28 @@ export const FRESH: Progress = {
   streak: { last: '', count: 0, best: 0 },
   daily: { claimed: '', day: 0 },
   plays: {}, best: {}, favs: [], recent: [],
-  figures: ['patch'], active: 'patch', unseen: [],
+  figures: ['patch'], active: 'you', unseen: [],
   stats: { hits: 0, seconds: 0, songs: 0, combo: 0, changes: 0, found: 0, imports: 0, loops: 0 },
   quests: { date: '', done: [], base: {} },
-  settings: { micDevice: '', micLatency: 60, leftHanded: false, uiSound: true, headphones: false },
+  settings: { micDevice: '', micLatency: 60, headphones: false },
+  crew: [], lineup: [], look: DEFAULT, looks: [], edits: {}, today: { date: '', seconds: 0 },
 };
+
+/** Fills in anything an older save doesn't have. */
+export function upgrade(p: any): Progress {
+  const old = p.look ? {} : { notes: { lefty: p.settings?.leftHanded }, sound: { ui: p.settings?.uiSound } };
+  return {
+    ...FRESH, ...p, stats: { ...FRESH.stats, ...p.stats }, settings: { ...FRESH.settings, ...p.settings }, look: cleanLook(p.look ?? old),
+    looks: (Array.isArray(p.looks) ? p.looks : []).map((x: any) => ({ name: String(x?.name ?? 'Look').slice(0, 30), look: cleanLook(x?.look) })),
+    crew: (Array.isArray(p.crew) ? p.crew : []).filter((c: any) => typeof c?.id === 'string' && typeof c.pic === 'string').map((c: any) => ({ id: c.id, name: String(c.name ?? '').slice(0, 24), pic: c.pic, raw: String(c.raw ?? c.pic), cut: !!c.cut, axe: !!c.axe })), lineup: Array.isArray(p.lineup) ? p.lineup.filter((x: any) => typeof x === 'string') : [],
+    figures: [...new Set(['patch', ...(p.figures ?? [])])] as string[],
+  };
+}
 
 const read = (): Progress => {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return p?.v === 1 ? { ...FRESH, ...p, stats: { ...FRESH.stats, ...p.stats }, settings: { ...FRESH.settings, ...p.settings } } : structuredClone(FRESH);
+    return p?.v === 1 ? upgrade(p) : structuredClone(FRESH);
   } catch { return structuredClone(FRESH); }
 };
 
@@ -46,7 +68,11 @@ export function setProgress(change: Partial<Progress> | ((p: Progress) => Partia
   subs.forEach((s) => s());
 }
 export const setSettings = (s: Partial<Settings>) => setProgress((p) => ({ settings: { ...p.settings, ...s } }));
+export const setLook = (look: Look) => setProgress({ look });
+export const setPart = <S extends Sec>(s: S, k: string, v: unknown) => setProgress((p) => ({ look: { ...p.look, [s]: { ...p.look[s], [k]: v } } }));
 export const useProgress = () => useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, getProgress);
 
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return today(d); };
+
+export const useLook = () => useProgress().look;

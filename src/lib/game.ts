@@ -65,9 +65,9 @@ const styleCount = (p: Progress, style: string) => SONGBOOK.filter((s) => s.styl
 const styleplays = (p: Progress, style: string) => SONGBOOK.filter((s) => s.style === style).reduce((n, s) => n + plays(p, s.id), 0);
 
 export const FIGURES: FigureInfo[] = [
-  { id: 'patch', name: 'Patch', bio: 'Roadie. Owns every cable you’ve ever lost.', how: 'With you from the start', goal: 0, have: () => 0 },
-  { id: 'spike', name: 'Spike', bio: 'Three chords, zero apologies.', how: 'Finish Power Chord Stomp 5 times', goal: 5, have: (p) => plays(p, 'power-stomp') },
-  { id: 'marlo', name: 'Marlo', bio: 'Never takes the shades off. Not even indoors.', how: 'Finish the Twelve-Bar Shuffle 5 times', goal: 5, have: (p) => plays(p, 'twelve-bar') },
+  { id: 'patch', name: 'Doze', bio: 'Solves any song by the second chorus. Runs entirely on cake.', how: 'With you from the start', goal: 0, have: () => 0 },
+  { id: 'spike', name: 'Kazu', bio: 'Trains all night. Shouts the name of every chord.', how: 'Finish Power Chord Stomp 5 times', goal: 5, have: (p) => plays(p, 'power-stomp') },
+  { id: 'marlo', name: 'Valentino', bio: 'Strikes a pose between every note. Is always posing.', how: 'Finish the Twelve-Bar Shuffle 5 times', goal: 5, have: (p) => plays(p, 'twelve-bar') },
   { id: 'brine', name: 'Captain Brine', bio: 'Keeps time by the waves.', how: 'Finish Drunken Sailor 5 times', goal: 5, have: (p) => plays(p, 'drunken-sailor') },
   { id: 'wren', name: 'Wren', bio: 'Learned every song from somebody’s grandmother.', how: 'Finish 3 different Folk songs', goal: 3, have: (p) => styleCount(p, 'Folk') },
   { id: 'baron', name: 'Baron von Riff', bio: 'Insists the wig is his real hair.', how: 'Finish 4 different Classical pieces', goal: 4, have: (p) => styleCount(p, 'Classical') },
@@ -75,12 +75,12 @@ export const FIGURES: FigureInfo[] = [
   { id: 'dot', name: 'D.O.T.', bio: 'Transcribes in its sleep mode.', how: 'Add your own song', goal: 1, have: (p) => p.stats.imports },
   { id: 'grim', name: 'Grim', bio: 'Very loud. Very polite.', how: 'Hit 40 notes in a row with the mic on', goal: 40, have: (p) => p.stats.combo },
   { id: 'nova', name: 'Nova', bio: 'In space, everyone can hear you shred.', how: 'Hit 1,000 notes with the mic on', goal: 1000, have: (p) => p.stats.hits },
-  { id: 'midnight', name: 'Midnight', bio: 'Practices when you’re asleep. On your bed.', how: 'Play 7 days in a row', goal: 7, have: (p) => p.streak.best },
+  { id: 'midnight', name: 'Ash', bio: 'Quit smoking nine times this week.', how: 'Play 7 days in a row', goal: 7, have: (p) => p.streak.best },
   { id: 'disco', name: 'Ronnie Glitter', bio: 'Brought the mirror ball from home.', how: 'Claim 7 daily rewards', goal: 7, have: (p) => p.daily.day },
-  { id: 'goldie', name: 'Goldie', bio: 'Solid gold. Terrible to carry up stairs.', how: 'Earn 3 stars on 8 songs', goal: 8, have: (p) => Object.values(p.best).filter((b) => b.stars >= 3).length },
+  { id: 'goldie', name: 'Doc Hazard', bio: 'It’s just chemistry. The tone is 99.1% pure.', how: 'Earn 3 stars on 8 songs', goal: 8, have: (p) => Object.values(p.best).filter((b) => b.stars >= 3).length },
   { id: 'duck', name: 'Sir Quacksalot', bio: 'Plays by ear. Has no visible ears.', how: 'Trade 120 picks', goal: 120, have: (p) => p.picks, price: 120 },
   { id: 'boo', name: 'Boo', bio: 'Great sustain. Goes straight through the walls.', how: 'Trade 250 picks', goal: 250, have: (p) => p.picks, price: 250 },
-  { id: 'king', name: 'King Fret', bio: 'Rules all twenty-two of them.', how: 'Trade 500 picks', goal: 500, have: (p) => p.picks, price: 500 },
+  { id: 'king', name: 'Hollywood Hank', bio: 'Was in a very famous TV show. Will tell you about it.', how: 'Trade 500 picks', goal: 500, have: (p) => p.picks, price: 500 },
 ];
 
 /** Gives out any figure whose goal is now met. Returns the new ones. */
@@ -105,9 +105,13 @@ export function bump(stats: Partial<Progress['stats']>) {
   const p = getProgress();
   const s = { ...p.stats };
   for (const [k, v] of Object.entries(stats) as [keyof typeof s, number][]) s[k] = k === 'combo' ? Math.max(s.combo, v) : s[k] + v;
-  setProgress({ stats: s });
+  const day = p.today.date === today() ? p.today.seconds : 0;
+  setProgress({ stats: s, ...(stats.seconds ? { today: { date: today(), seconds: day + stats.seconds } } : {}) });
   return { quests: settleQuests(), figures: checkUnlocks() };
 }
+
+/** Seconds played today. */
+export const playedToday = (p: Progress) => (p.today.date === today() ? p.today.seconds : 0);
 
 /** Counts today towards the streak. */
 export function markPractised() {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Figure } from '../components/Figure.tsx';
-import { Highway } from '../components/Highway.tsx';
+import { Highway, Venue } from '../components/Highway.tsx';
+import { Figure, nameOf } from '../components/Figure.tsx';
+import { useScene } from '../components/View3D.tsx';
 import { Neck, type NeckDot } from '../components/Neck.tsx';
 import { Burst, ChordBox, Icon, Modal, Stars, toast } from '../components/bits.tsx';
 import { sfx } from '../lib/audio.ts';
@@ -16,14 +17,16 @@ type Result = { reward: Reward; acc: number | null; combo: number; timing: numbe
 type View = 'highway' | 'tab' | 'words';
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-export function Play({ song, onExit, onFigures }: { song: Song; onExit: () => void; onFigures: (ids: string[]) => void }) {
-  const p = useProgress();
+const SLACK: Record<string, number> = { easy: 1.6, normal: 1, strict: 0.6 };
+
+export function Play({ song, onExit, onFigures, shop }: { song: Song; onExit: () => void; onFigures: (ids: string[]) => void; shop: (tab: 'stage') => void }) {
+  const p = useProgress(), look = p.look, o = look.notes, pr = look.practice, scene = useScene();
   const host = useRef<HTMLDivElement>(null);
   const [, redraw] = useReducer((x: number) => x + 1, 0);
   const player = useMemo(() => new Player(), [song.id]);
   const judge = useRef<Judge | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | string>('loading');
-  const [view, setView] = useState<View>('highway');
+  const [view, setView] = useState<View>(pr.view as View);
   const [micOn, setMicOn] = useState(false);
   const [micMsg, setMicMsg] = useState('');
   const [at, setAt] = useState(-1);
@@ -44,15 +47,27 @@ export function Play({ song, onExit, onFigures }: { song: Song; onExit: () => vo
     (window as unknown as { guitarPlayer: Player }).guitarPlayer = player;
     player.onChange = redraw;
     player.onError = (m) => toast(m);
+    const first = getProgress().look;
+    player.tone = first.sound.tone; player.band = first.sound.band / 100; player.capo = first.practice.capo;
     player.load(song, host.current!).then(() => {
       if (gone) return;
       if (!player.groups.length) { setState('There are no notes to play in this part.'); return; }
-      judge.current = new Judge(player.groups);
+      judge.current = newJudge();
       setScores(player.bars.map(() => null));
+      player.countIn = first.practice.count; player.metronome = first.practice.metro; player.waiting = first.practice.wait;
+      player.setSpeed(first.practice.speed / 100);
       setState('ready');
+      if (first.practice.mic) void toggleMic();
     }).catch((e) => { if (!gone) setState((e as Error).message); });
     return () => { gone = true; settle(); player.destroy(); mic.stop(); };
   }, [player]);
+
+  const newJudge = () => new Judge(player.groups, SLACK[getProgress().look.practice.strict] ?? 1);
+  // Sound changes made in Customize while the song is open.
+  useEffect(() => { if (state === 'ready') player.setTone(look.sound.tone); }, [look.sound.tone, state]);
+  useEffect(() => { if (state === 'ready') player.setBand(look.sound.band / 100); }, [look.sound.band, state]);
+  useEffect(() => { if (state === 'ready') player.setCapo(pr.capo); }, [pr.capo, state]);
+  useEffect(() => { if (state === 'ready') restartScore(); }, [pr.strict]);
 
   /** Bank practice time and hits. */
   const settle = useCallback(() => {
@@ -64,7 +79,7 @@ export function Play({ song, onExit, onFigures }: { song: Song; onExit: () => vo
     if (got.figures.length) onFigures(got.figures);
   }, [onFigures]);
 
-  const restartScore = () => { judge.current = new Judge(player.groups); setHud({ combo: 0, acc: 0, any: false }); setScores(player.bars.map(() => null)); live.current.bars.clear(); };
+  const restartScore = () => { judge.current = newJudge(); setHud({ combo: 0, acc: 0, any: false }); setScores(player.bars.map(() => null)); live.current.bars.clear(); };
 
   // ------------------------------------------------------------- end of song, end of loop
   player.onEnd = () => {
@@ -91,8 +106,8 @@ export function Play({ song, onExit, onFigures }: { song: Song; onExit: () => vo
     if (l.micOn) setScores(barScores(player.groups, j.verdict, player.bars.length));
     j.rewind(player.bars[a].start, player.bars[b].end, mic.frame.attacks);
     l.loopFrom = [j.hits, j.misses];
-    if (l.climb && player.speed < 1 && !player.waiting && (!l.micOn || (acc ?? 0) >= 0.85)) {
-      player.setSpeed(Math.min(1, player.speed + 0.05));
+    if (l.climb && player.speed < 1 && !player.waiting && (!l.micOn || (acc ?? 0) >= pr.pass / 100)) {
+      player.setSpeed(Math.min(1, player.speed + pr.step / 100));
       toast(l.micOn ? `${pct(acc!)} right. Up to ${pct(player.speed)} speed.` : `Up to ${pct(player.speed)} speed.`);
     } else if (l.micOn && acc !== null) toast(`${pct(acc)} right that time.`);
   };
@@ -156,11 +171,13 @@ export function Play({ song, onExit, onFigures }: { song: Song; onExit: () => vo
       if (result || state !== 'ready' || (e.target as HTMLElement).closest('input,select,textarea,dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
       const go = (n: number) => player.seek(player.bars[Math.max(0, Math.min(player.bars.length - 1, barAt() + n))].start);
       const act: Record<string, () => void> = {
-        ' ': () => player.toggle(), Enter: gotIt, ArrowLeft: () => go(-1), ArrowRight: () => go(1), '-': () => player.setSpeed(player.speed - 0.05), '=': () => player.setSpeed(player.speed + 0.05), '+': () => player.setSpeed(player.speed + 0.05),
-        l: loopHere, m: () => player.setMetronome(!player.metronome), w: () => setWait(!player.waiting), Home: () => player.seek(0), Escape: onExit,
+        play: () => player.toggle(), got: gotIt, prev: () => go(-1), next: () => go(1), slower: () => player.setSpeed(player.speed - 0.05), faster: () => player.setSpeed(player.speed + 0.05),
+        loop: loopHere, metro: () => player.setMetronome(!player.metronome), wait: () => setWait(!player.waiting), mic: () => void toggleMic(), start: () => player.seek(0), exit: onExit,
       };
-      const f = act[e.key] ?? act[e.key.toLowerCase()];
-      if (!f || (e.key === 'Enter' && !player.holding)) return;
+      const pressed = e.key.length === 1 ? e.key.toLowerCase() : e.key, name = Object.keys(act).find((k) => pr[`key_${k}`] === pressed), f = name && act[name];
+      if (!f || (name === 'got' && !player.holding)) return;
+      // A button that has focus keeps Enter and Space for itself.
+      if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest('a') ) return;
       e.preventDefault();
       f();
     };
@@ -206,24 +223,26 @@ export function Play({ song, onExit, onFigures }: { song: Song; onExit: () => vo
           <button aria-pressed={view === 'tab'} onClick={() => setView('tab')}>Written tab</button>
           {song.sheet && <button aria-pressed={view === 'words'} onClick={() => setView('words')}>Words</button>}
         </div>
+        <button className="round dark" onClick={() => { player.pause(); shop('stage'); }} aria-label="Customize" title="Customize"><Icon n="gear" /></button>
         <button className="round dark" aria-pressed={fav} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'} onClick={() => setProgress((q) => ({ favs: fav ? q.favs.filter((x) => x !== song.id) : [song.id, ...q.favs] }))}><Icon n="heart" fill={fav} /></button>
       </header>
 
       <section className={`stage v-${view}`}>
         {state === 'loading' && <p className="stage-msg">Setting up the stage…</p>}
         {state !== 'loading' && !ready && <div className="stage-msg"><p>{state}</p><button className="btn" onClick={onExit}>Go back</button></div>}
-        {ready && view === 'highway' && <Highway player={player} judge={judge} mic={micOn} />}
+        <Venue look={look} scene={scene} beat={player.beatSeconds / player.speed} on={player.playing} />
+        {ready && view === 'highway' && <Highway player={player} judge={judge} mic={micOn} look={look} />}
         <div className="score-view" aria-hidden={view !== 'tab'}><div ref={host} /></div>
         {view === 'words' && <pre className="words">{song.sheet}</pre>}
-        {ready && hud.any && view === 'highway' && <div className="hud"><strong key={hud.combo}>{hud.combo}</strong><span>in a row</span>{!player.waiting && <><Stars n={starsFor(hud.acc)} size={22} /><span>{pct(hud.acc)}</span></>}</div>}
+        {ready && o.hud && hud.any && view === 'highway' && <div className={`hud${o.reverse ? ' left' : ''}`}><strong key={hud.combo}>{hud.combo}</strong><span>in a row</span>{!player.waiting && <><Stars n={starsFor(hud.acc)} size={22} /><span>{pct(hud.acc)}</span></>}</div>}
         {ready && player.counting && <p className="count">Get ready…</p>}
-        {ready && player.holding && <div className="hold"><span>{micOn ? 'Play this one' : 'Find it, play it, then'}</span>{!micOn && <button className="btn small" onClick={gotIt}>Got it <kbd>Enter</kbd></button>}</div>}
+        {ready && player.holding && <div className="hold"><span>{micOn ? 'Play this one' : 'Find it, play it, then'}</span>{!micOn && <button className="btn small" onClick={gotIt}>Got it <kbd>{pr.key_got}</kbd></button>}</div>}
       </section>
 
       <section className="under">
-        <div className="buddy"><Figure id={p.active} playing={player.playing} bob={player.beatSeconds / player.speed} title={FIGURES.find((f) => f.id === p.active)?.name} /></div>
-        <div className="neck-wrap"><Neck dots={dots} from={range.from} to={range.to} lefty={p.settings.leftHanded} tuning={player.tuning} /></div>
-        {chordNow || chordNext ? <div className="chords-now">{chordNow && <ChordBox name={chordNow} />}{chordNext && <div className="dim"><ChordBox name={chordNext} /></div>}</div> : null}
+        {o.buddy && <div className="buddy"><Figure id={p.active} playing={player.playing} beat={player.beatSeconds / player.speed} title={nameOf(p, p.active)} /></div>}
+        {o.neck && <div className="neck-wrap"><Neck dots={dots} from={range.from} to={range.to} lefty={o.lefty} tuning={player.tuning} /></div>}
+        {o.boxes && (chordNow || chordNext) ? <div className="chords-now">{chordNow && <ChordBox name={chordNow} />}{chordNext && <div className="dim"><ChordBox name={chordNext} /></div>}</div> : null}
       </section>
 
       <footer className="deck" inert={!ready}>
@@ -248,7 +267,7 @@ export function Play({ song, onExit, onFigures }: { song: Song; onExit: () => vo
           <div className="toggles">
             <button className="tog" aria-pressed={player.waiting} onClick={() => setWait(!player.waiting)} title="Stops at each note until you play it (W)"><Icon n="hand" />Wait for me</button>
             <button className="tog" aria-pressed={!!player.loop} onClick={loopHere} title="Repeat a part. Or drag across the bars above (L)"><Icon n="loop" />{player.loop ? `Bars ${player.loop[0] + 1}–${player.loop[1] + 1}` : 'Loop'}</button>
-            {player.loop && !player.waiting && <button className="tog" aria-pressed={climb} onClick={() => { setClimb(!climb); if (!climb && player.speed >= 1) player.setSpeed(0.6); }} title="Each clean pass gets 5% faster">Speed up</button>}
+            {player.loop && !player.waiting && <button className="tog" aria-pressed={climb} onClick={() => { setClimb(!climb); if (!climb && player.speed >= 1) player.setSpeed(0.6); }} title={`Each clean pass gets ${pr.step}% faster`}>Speed up</button>}
             <button className="tog" aria-pressed={player.metronome} onClick={() => player.setMetronome(!player.metronome)} title="Metronome (M)"><Icon n="metro" />Click</button>
             <button className="tog" aria-pressed={player.countIn} onClick={() => player.setCountIn(!player.countIn)}>Count in</button>
             {player.hasAudio && <button className="tog" aria-pressed={player.useAudio} onClick={() => player.setUseAudio(!player.useAudio)}>Original sound</button>}
