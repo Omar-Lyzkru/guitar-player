@@ -13,7 +13,7 @@ import { mic, micError } from '../lib/mic.ts';
 import { TUNING } from '../lib/music.ts';
 import { Player } from '../lib/player.ts';
 import type { Song } from '../lib/songs.ts';
-import { getProgress, setProgress, useProgress } from '../lib/store.ts';
+import { getProgress, setProgress, setSettings, useProgress } from '../lib/store.ts';
 
 type Result = { reward: Reward; acc: number | null; combo: number; timing: number | null; weak: [number, number] | null; waited: boolean; /** Why a lesson isn’t finished yet */ short: string | null; passed: Passed | null | undefined };
 type View = 'highway' | 'tab' | 'words';
@@ -91,6 +91,8 @@ export function Play({ song, lesson, slow, go, onExit, onFigures, shop }: { song
     const scored = l.micOn && !player.waiting && j.hits + j.misses > 0;
     const acc = scored ? j.accuracy : null;
     const s = barScores(player.groups, j.verdict, player.bars.length);
+    // Start the next song with the delay learned in this one.
+    if (j.hits >= 12 && Math.abs(j.lag) > 0.005) { const { micLatency } = getProgress().settings; setSettings({ micLatency: Math.max(0, Math.min(500, Math.round(micLatency + j.lag * 1000))) }); }
     const mid = [...j.timing].sort((a, b) => a - b)[Math.floor(j.timing.length / 2)];
     const seconds = l.seconds;
     settle();

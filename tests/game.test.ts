@@ -56,3 +56,12 @@ describe('progress', () => {
   it('gives three different quests', () => expect(new Set(todaysQuests(getProgress()).map((q) => q.id)).size).toBe(3));
   it('every figure is reachable', () => { for (const f of FIGURES) expect(typeof f.have(FRESH)).toBe('number'); });
 });
+
+it('learns how late this computer hears you', () => {
+  const notes = Array.from({ length: 20 }, (_, i) => g(i, 1 + i * 0.5, 60 + (i % 5)));
+  const j = new Judge(notes);
+  notes.forEach((n, i) => j.feed(n.t + 0.12, 1, frame(60 + (i % 5), i + 1, 1000 + n.t * 1000)));
+  expect(j.hits).toBe(20);
+  expect(j.lag).toBeGreaterThan(0.1);
+  expect(Math.abs(j.timing.at(-1)!)).toBeLessThan(0.02);
+});

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { clues, played, splitBeats, type Forest } from '../src/lib/transcribe';
 import { renderPluck } from '../src/lib/audio';
-const forest: Forest = JSON.parse(readFileSync('public/model/played.json', 'utf8'));
+const forest: Forest = JSON.parse(readFileSync('public/played.json', 'utf8'));
 
 it('tells a new pluck from a string that is still ringing', async () => {
   const sr = 22050, pcm = new Float32Array(sr * 2);

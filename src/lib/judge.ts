@@ -37,6 +37,11 @@ export class Judge {
   combo = 0; bestCombo = 0; hits = 0; misses = 0;
   /** Seconds, real time. Negative = early. */
   timing: number[] = [];
+  /**
+   * Seconds this computer takes to get sound in, on top of the delay already removed. Every setup differs,
+   * so it's learned from the notes you hit, a little at a time.
+   */
+  lag = 0;
   private usedAttack = 0;
   private lastMidi = -1;
   private next = 0;
@@ -103,6 +108,7 @@ export class Judge {
   /** t = place in the song when this sound was made, delay already removed. Returns groups decided now. */
   feed(t: number, speed: number, f: MicFrame | null): { hit: number[]; miss: number[] } {
     const out = { hit: [] as number[], miss: [] as number[] };
+    t -= this.lag * speed;
     if (f?.pitch) { const m = Math.round(f.pitch.midi); if (m !== this.held) { this.held = m; this.heldSince = f.at; } }
     for (let i = this.next; i < this.groups.length; i++) {
       const g = this.groups[i];
@@ -115,7 +121,7 @@ export class Judge {
       } else if (f && this.sounds(g, f, f.at - (past + EARLY * this.slack) * 1000, f.at - (past - late) * 1000)) {
         const at = t - ((f.at - f.attackAt) / 1000) * speed;
         const off = (at - g.t) / speed;
-        if (Math.abs(off) < 0.25) this.timing.push(off);
+        if (Math.abs(off) < 0.25) { this.timing.push(off); this.lag = Math.max(-0.1, Math.min(0.2, this.lag + off * 0.15)); }
         this.take(i, f); out.hit.push(i);
       }
     }

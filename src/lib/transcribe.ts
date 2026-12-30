@@ -29,7 +29,7 @@ async function findNotes(pcm: Float32Array, onProgress: (p: number) => void): Pr
   // Take in everything that might be a note, then sort out what was really played.
   const maybe = bp.noteFramesToTime(bp.outputToNotesPoly(frames.map((r) => [...r]), onsets.map((r) => [...r]), 0.4, 0.3, 5, false, 1320, 77, false))
     .map((n) => ({ time: n.startTimeSeconds, dur: n.durationSeconds, midi: n.pitchMidi, amp: n.amplitude }));
-  const forest: Forest = await (await fetch(`${import.meta.env.BASE_URL}model/played.json`)).json();
+  const forest: Forest = await (await fetch(`${import.meta.env.BASE_URL}played.json`)).json();
   const facts = await clues(pcm, frames, onsets, maybe);
   return maybe.filter((_, i) => played(facts[i], forest));
 }
