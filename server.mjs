@@ -22,6 +22,39 @@ const upstream = (url) => {
   return null;
 };
 
+const HEADERS = { accept: 'application/json', 'user-agent': 'guitar-player/1.0' };
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+async function fetchJson(target) {
+  let r = await fetch(target, { signal: AbortSignal.timeout(8000), headers: HEADERS });
+  // Sites turn away a request now and then, and are fine a moment later.
+  for (let i = 1; i < 3 && (r.status === 403 || r.status === 429 || r.status >= 500); i++) {
+    await pause(1100 * i);
+    r = await fetch(target, { signal: AbortSignal.timeout(8000), headers: HEADERS });
+  }
+  if (!r.ok) throw new Error(`${new URL(target).host} answered ${r.status}`);
+  return r.json();
+}
+
+/** Song names from MusicBrainz, a free music encyclopedia, in the shape the app expects. No cover pictures. */
+async function otherSongs(q) {
+  // Each word may be in the title or in the artist's name.
+  const find = (q.match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => `(recording:"${w}" OR artist:"${w}")`).join(' AND ');
+  const d = await fetchJson(`https://musicbrainz.org/ws/2/recording?query=${encodeURIComponent(find)}&fmt=json&limit=100`);
+  const songs = new Map();
+  for (const r of d.recordings ?? []) {
+    const artistName = (r['artist-credit'] ?? []).map((a) => a.name + (a.joinphrase ?? '')).join('');
+    if (!artistName || r.video) continue;
+    const key = `${r.title}|${artistName}`.toLowerCase(), date = r['first-release-date'] ?? '';
+    const s = songs.get(key) ?? { trackName: r.title, artistName, collectionName: r.releases?.[0]?.title ?? '', releaseDate: date, times: 0 };
+    s.times += r.releases?.length ?? 0;
+    if (date && (!s.releaseDate || date < s.releaseDate)) s.releaseDate = date;
+    songs.set(key, s);
+  }
+  // The version everyone knows has been released far more often than any cover of it.
+  const results = [...songs.values()].sort((x, y) => y.times - x.times).slice(0, 12).map((s, i) => ({ ...s, trackId: i + 1 }));
+  return { results };
+}
+
 const cache = new Map();
 async function api(url, res) {
   const target = upstream(url);
@@ -29,12 +62,8 @@ async function api(url, res) {
   try {
     let body = cache.get(target);
     if (!body) {
-      const ask = () => fetch(target, { signal: AbortSignal.timeout(10000), headers: { accept: 'application/json', 'user-agent': 'guitar-player/1.0' } });
-      let r = await ask();
-      // The song lookup turns away a request now and then, and is fine a moment later.
-      for (let i = 1; i < 4 && (r.status === 403 || r.status === 429 || r.status >= 500); i++) { await new Promise((ok) => setTimeout(ok, 400 * i)); r = await ask(); }
-      if (!r.ok) throw new Error(`${new URL(target).host} answered ${r.status}`);
-      body = JSON.stringify(await r.json());
+      const songs = url.pathname === '/api/songs';
+      body = JSON.stringify(await fetchJson(target).catch((e) => { if (songs) return otherSongs(url.searchParams.get('q') ?? ''); throw e; }));
       if (cache.size > 200) cache.clear();
       cache.set(target, body);
     }

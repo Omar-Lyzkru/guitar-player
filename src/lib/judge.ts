@@ -12,6 +12,8 @@ const EARLY = 0.16, LATE = 0.2;
 /** Seconds after the last moment to play it that the sound may still be recognised */
 const HEAR = 0.16;
 const CHORD_WAIT = 75, CHORD_HOLD = 4;
+/** How far above a ringing string its strong overtones are */
+const HIDES = [12, 19, 24, 28, 31];
 const OVERTONES = [19, 24, 28, 31, 34, 36];
 
 /** Decides whether a strum is a certain chord. Chords share notes, so one lucky moment isn't enough: it has to hold. */
@@ -39,6 +41,8 @@ export class Judge {
   private lastMidi = -1;
   private next = 0;
   private chords = new ChordEar();
+  /** How strongly the last few right notes came through */
+  private usual: number[] = [];
   /** The note ringing now, and since when */
   private held = -1; private heldSince = 0;
 
@@ -62,6 +66,7 @@ export class Judge {
     const want = g.notes[0].midi, up = (f.fresh[0]?.midi ?? -99) - want;
     // The note just picked, with whatever was still ringing taken out.
     if (fresh && (up === 0 || up === 12)) return true;
+    if (fresh && f.at - f.attackAt >= 85 && this.hidden(g, f)) return true;
     if (!f.pitch || f.pitch.clarity < 0.8) return false;
     const d = Math.abs(f.pitch.midi - want);
     if (d > 0.5 && Math.abs(d - 12) > 0.3) return false;
@@ -71,8 +76,22 @@ export class Judge {
     return this.heldSince >= from && f.at - this.heldSince >= 25 && f.at <= to && (fresh || want !== this.lastMidi);
   }
 
+  /**
+   * Every part of this note can sit inside a lower one that's still ringing, so picking it adds next to nothing.
+   * A wrong note would stand out. Only trusted once a few notes have come through clearly.
+   */
+  private hidden(g: Group, f: MicFrame): boolean {
+    const want = g.notes[0].midi, top = f.fresh[0]?.strength;
+    if (!top || this.usual.length < 4) return false;
+    if (top > (this.usual.reduce((s, v) => s + v, 0) / this.usual.length) * 0.5) return false;
+    for (let i = g.i - 1; i >= 0 && i >= g.i - 5; i--)
+      if (this.verdict[i] === 'hit' && this.groups[i].notes.some((n) => HIDES.includes(want - n.midi))) return true;
+    return false;
+  }
+
   private take(i: number, f: MicFrame) {
-    const g = this.groups[i];
+    const g = this.groups[i], first = f.fresh[0];
+    if (g.notes.length === 1 && first && (first.midi - g.notes[0].midi) % 12 === 0) this.usual = [...this.usual.slice(-7), first.strength];
     this.verdict[i] = 'hit';
     this.usedAttack = f.attacks;
     this.lastMidi = g.notes.length > 1 ? -1 : g.notes[0].midi;

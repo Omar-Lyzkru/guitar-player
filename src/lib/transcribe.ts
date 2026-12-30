@@ -26,41 +26,96 @@ async function findNotes(pcm: Float32Array, onProgress: (p: number) => void): Pr
   const model = new bp.BasicPitch(`${import.meta.env.BASE_URL}model/model.json`);
   const frames: number[][] = [], onsets: number[][] = [];
   await model.evaluateModel(pcm, (f, o) => { frames.push(...f); onsets.push(...o); }, onProgress);
-  // Strict first: a ringing string otherwise turns into notes nobody played. Easier if that leaves almost nothing.
-  const pick = (sure: number) => bp.noteFramesToTime(bp.outputToNotesPoly(frames.map((r) => [...r]), onsets.map((r) => [...r]), sure, 0.3, 7, false, 1320, 77, false))
-    .map((n) => ({ time: n.startTimeSeconds, dur: n.durationSeconds, midi: n.pitchMidi, amp: n.amplitude }))
-    .filter((n) => growth(pcm, 22050, n.time, n.midi) > 0.05);
-  const notes = pick(0.7);
-  return notes.length / (pcm.length / 22050) > 0.7 ? notes : pick(0.5);
-}
-
-/** 0..1: how much of this note's sound is new at this moment. A string that is only still ringing gives about 0. */
-export function growth(pcm: Float32Array, rate: number, time: number, midi: number): number {
-  const n = 2048, size = 4096, f0 = 440 * 2 ** ((midi - 69) / 12);
-  const heard = (end: number) => {
-    const y = new Float32Array(size), from = Math.round(end * rate) - n;
-    for (let i = 0; i < n; i++) y[i] = (pcm[from + i] ?? 0) * (1 - Math.cos((2 * Math.PI * i) / n));
-    const mag = fftMag(y);
-    return [1, 2, 3, 4, 5, 6].map((h) => { const c = (f0 * h * size) / rate; let m = 0; for (let i = Math.floor(c - 1); i <= Math.ceil(c + 1); i++) m = Math.max(m, mag[i] ?? 0); return Math.sqrt(m); });
-  };
-  const before = heard(time - 0.02), after = heard(time + 0.1);
-  let up = 0, all = 1e-9;
-  after.forEach((v, i) => { up += Math.max(0, v - before[i]); all += v; });
-  return up / all;
+  // Take in everything that might be a note, then sort out what was really played.
+  const maybe = bp.noteFramesToTime(bp.outputToNotesPoly(frames.map((r) => [...r]), onsets.map((r) => [...r]), 0.4, 0.3, 5, false, 1320, 77, false))
+    .map((n) => ({ time: n.startTimeSeconds, dur: n.durationSeconds, midi: n.pitchMidi, amp: n.amplitude }));
+  const forest: Forest = await (await fetch(`${import.meta.env.BASE_URL}model/played.json`)).json();
+  const facts = await clues(pcm, frames, onsets, maybe);
+  return maybe.filter((_, i) => played(facts[i], forest));
 }
 
 type HeardNote = { time: number; dur: number; midi: number; amp: number };
-/** One string also rings an octave (and more) above itself. Quieter notes sitting exactly there, starting together, aren't played. */
-export function dropOvertones(notes: HeardNote[]): HeardNote[] {
-  const peak = Math.max(...notes.map((n) => n.amp));
-  const together = (n: HeardNote) => notes.filter((m) => m !== n && m.time <= n.time + 0.06 && m.time + m.dur > n.time + 0.02);
-  return notes.filter((n) => {
-    if (n.amp <= peak * 0.3) return false;
-    const others = together(n);
-    // A lone note with a faint twin above it is nearly always one string, so be stricter there.
-    const limit = others.length <= 1 ? 1.1 : 0.8;
-    return !others.some((m) => [12, 19, 24, 28, 31].includes(n.midi - m.midi) && n.amp < m.amp * limit);
+type Tree = number | [clue: number, limit: number, below: Tree, above: Tree];
+export type Forest = { base: number; trees: Tree[] };
+
+/**
+ * Was this note really picked, or is it a string still ringing, or an overtone of another string?
+ * A few hundred small yes/no trees vote on it. They learned from 72 made-up pieces (strumming, picked chords,
+ * tunes, riffs) played with real guitar samples, clean and noisy.
+ */
+export function played(facts: number[], forest: Forest): boolean {
+  let vote = forest.base;
+  for (let t of forest.trees) {
+    while (typeof t !== 'number') t = facts[t[0]] <= t[1] ? t[2] : t[3];
+    vote += t;
+  }
+  return vote > -0.2;
+}
+
+/** What the trees look at, for each note. The order matters: it's the order they learned in. */
+export async function clues(pcm: Float32Array, frames: number[][], onsets: number[][], notes: HeardNote[]): Promise<number[][]> {
+  const rate = 22050, n = 2048, size = 4096, log = (v: number) => Math.log(v + 1e-3);
+  const top = Math.max(...notes.map((c) => c.amp));
+  let memo = new Map<number, Float32Array>();
+  const spectrum = (time: number) => {
+    const key = Math.round(time * 200), old = memo.get(key);
+    if (old) return old;
+    const y = new Float32Array(size), from = Math.round((key / 200) * rate) - n;
+    for (let i = 0; i < n; i++) y[i] = (pcm[from + i] ?? 0) * (1 - Math.cos((2 * Math.PI * i) / n));
+    const mag = fftMag(y);
+    memo.set(key, mag);
+    return mag;
+  };
+  const at = (mag: Float32Array, hz: number) => {
+    const c = (hz * size) / rate;
+    let m = 0;
+    for (let i = Math.floor(c - 1); i <= Math.ceil(c + 1); i++) m = Math.max(m, mag[i] ?? 0);
+    return Math.sqrt(m);
+  };
+  const order = notes.map((_, i) => i).sort((a, b) => notes[a].time - notes[b].time);
+  const own: { up: number; g: number; odd: number; first: number; on: number; before: number; after: number }[] = [];
+  for (const [k, i] of order.entries()) {
+    // Lets the page draw, and keeps only the part of the recording being worked on.
+    if (k % 100 === 99) { memo = new Map(); await new Promise((r) => setTimeout(r)); }
+    const c = notes[i], f = 440 * 2 ** ((c.midi - 69) / 12), a = spectrum(c.time - 0.02), b = spectrum(c.time + 0.1);
+    let up = 0, all = 1e-9, odd = 0, allOdd = 1e-9;
+    for (let h = 1; h <= 6; h++) {
+      const y = at(b, f * h), more = Math.max(0, y - at(a, f * h));
+      up += more; all += y;
+      if (h % 2) { odd += more; allOdd += y; }
+    }
+    const fr = Math.round(c.time * 86.13), p = c.midi - 21;
+    let on = 0, after = 0;
+    for (let j = fr - 3; j <= fr + 3; j++) on = Math.max(on, onsets[j]?.[p] ?? 0);
+    for (let j = fr + 2; j <= fr + 12; j++) after += (frames[j]?.[p] ?? 0) / 11;
+    own[i] = { up, g: up / all, odd: odd / allOdd, first: Math.max(0, at(b, f) - at(a, f)) / (at(b, f) + 1e-9), on, before: Math.max(frames[fr - 4]?.[p] ?? 0, frames[fr - 6]?.[p] ?? 0), after };
+  }
+  const out: number[][] = [], last = new Map<number, number>();
+  order.forEach((i, k) => {
+    const c = notes[i], me = own[i], near: number[] = [];
+    for (let j = k - 1; j >= 0 && c.time - notes[order[j]].time < 0.06; j--) near.push(order[j]);
+    for (let j = k + 1; j < order.length && notes[order[j]].time - c.time < 0.06; j++) near.push(order[j]);
+    const under = near.filter((j) => [12, 19, 24, 28, 31].includes(c.midi - notes[j].midi));
+    const over = near.some((j) => [12, 19, 24].includes(notes[j].midi - c.midi));
+    const most = (list: number[], f: (j: number) => number) => Math.max(...list.map(f));
+    const loudest = most([i, ...near], (j) => own[j].up);
+    out[i] = [
+      me.on, log(me.g), log(me.odd), log(me.first), me.before, c.amp / top, log(me.up / (loudest + 1e-9)),
+      under.length ? most(under, (j) => notes[j].amp) - c.amp : -0.5, under.length ? 1 : 0, over ? 1 : 0,
+      Math.min(5, near.length) / 5, Math.min(0.6, c.dur), (c.midi - 55) / 12, me.after, me.after - me.before,
+      Math.min(1.5, c.time - (last.get(c.midi) ?? -9)),
+      near.length ? me.on - most(near, (j) => own[j].on) : 0, near.length ? c.amp - most(near, (j) => notes[j].amp) : 0,
+      !near.length || most(near, (j) => own[j].up) / (1e-9 + me.up) < 1 ? 1 : 0,
+    ];
+    last.set(c.midi, c.time);
   });
+  return out;
+}
+
+/** Is each beat split in four, or in three? Whichever these times sit closer to. */
+export function splitBeats(times: number[]): 3 | 4 {
+  const off = (parts: number) => times.reduce((s, t) => s + Math.abs(t * parts - Math.round(t * parts)) / parts, 0);
+  return off(3) < off(4) * 0.6 ? 3 : 4;
 }
 
 export async function songFromAudio(blob: Blob, title: string, mode: Mode, step: (s: Step) => void): Promise<Song> {
@@ -91,14 +146,16 @@ export async function songFromAudio(blob: Blob, title: string, mode: Mode, step:
   const heard = await findNotes(pcm, (p) => step({ label: 'Listening for every note', progress: 0.3 + p * 0.65 }));
   if (!heard.length) throw new Error('No clear notes came through. A louder recording with just guitar works best.');
   step({ label: 'Working out where to put your fingers', progress: 0.97 });
-  const raw: RawNote[] = dropOvertones(heard)
-    .filter((n) => n.time >= offset - spb / 4)
-    .map((n) => ({ start: Math.max(0, Math.round(((n.time - offset) / spb) * 4) / 4), dur: n.dur / spb, midi: n.midi }));
+  // Notes played before the first beat that was found: start counting some beats sooner.
+  const sooner = Math.max(0, Math.ceil((offset - Math.min(...heard.map((n) => n.time))) / spb - 0.15));
+  const from = offset - sooner * spb;
+  const beats = heard.map((n) => Math.max(0, (n.time - from) / spb)), parts = splitBeats(beats);
+  const raw: RawNote[] = heard.map((n, i) => ({ start: Math.round(beats[i] * parts) / parts, dur: n.dur / spb, midi: n.midi }));
   const notes = assignFrets(raw);
   if (!notes.length) throw new Error('No clear notes came through. A louder recording with just guitar works best.');
   const secs = pcm.length / 22050;
   return {
-    ...base, level: guessLevel(new Set(notes.map((n) => n.start)).size / secs, Math.max(...notes.map((n) => n.fret))),
-    tex: notesToTex(notes, { title, bpm, chords: marks }),
+    ...base, offset: from, level: guessLevel(new Set(notes.map((n) => n.start)).size / secs, Math.max(...notes.map((n) => n.fret))),
+    tex: notesToTex(notes, { title, bpm, chords: marks.map((m) => ({ ...m, start: m.start + sooner })) }),
   };
 }

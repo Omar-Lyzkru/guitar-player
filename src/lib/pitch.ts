@@ -141,7 +141,7 @@ export class Ear {
     if (old) { for (let k = 3; k < hi; k++) { const q = Math.max(old[k - 1], old[k], old[k + 1]); if (log[k] > q) rise += log[k] - q; } rise /= hi - 3; }
     const usual = this.rises.slice(0, -1).reduce((s, v) => s + v, 0) / Math.max(1, this.rises.length - 1);
     this.logs = [...this.logs.slice(-2), log]; this.rises = [...this.rises.slice(-9), rise];
-    if (pk > gate * 1.6 && rise > 0.03 + usual && now - this.attackAt > 70) {
+    if (pk > gate * 1.6 && rise > 0.022 + usual && now - this.attackAt > 70) {
       this.attacks++; this.attackAt = now; this.before.set(all); this.fresh = []; this.freshChroma = new Float32Array(12);
     }
     const since = now - this.attackAt;
