@@ -1,13 +1,10 @@
-/** Anyone in the band: you, the cast, or a picture you brought. */
+/** Anyone in the band: you, the cats, or a picture you brought. Each is a real picture, cut out and given a sticker edge. */
 import type { CSSProperties } from 'react';
 import { FIGURES } from '../lib/game.ts';
-import type { Look } from '../lib/look.ts';
 import { getProgress, useProgress, type Progress } from '../lib/store.ts';
-import { CAST, Chibi, GuitarPicture, type ChibiSpec } from './Chibi.tsx';
 import { Venue } from './Highway.tsx';
 import { usePic, useScene } from './View3D.tsx';
 
-const specOf = (id: string, l: Look, mine: boolean): ChibiSpec => (id === 'you' ? { ...l.you, axe: l.guitar } : { ...(CAST[id] ?? CAST.patch), ...(mine ? { axe: l.guitar } : {}) });
 export const nameOf = (p: Progress, id: string) => p.crew.find((c) => c.id === id)?.name ?? (id === 'you' ? p.look.you.name || 'You' : FIGURES.find((f) => f.id === id)?.name ?? '');
 export const owns = (p: Progress, id: string) => id === 'you' || p.figures.includes(id) || p.crew.some((c) => c.id === id);
 export const BAND_SIZE = 5;
@@ -18,9 +15,11 @@ export function band(p: Progress = getProgress()) {
 }
 
 export function Figure({ id, locked, title, playing, beat = 0.6 }: { id: string; locked?: boolean; title?: string; playing?: boolean; beat?: number }) {
-  const p = useProgress(), l = p.look, mate = p.crew.find((c) => c.id === id), pic = usePic(mate?.pic ?? ''), photo = usePic(l.guitar.finish === 'photo' ? l.guitar.pic : '');
-  if (mate) return <span className={`chibi mate${playing ? ' playing' : ''}`} style={{ '--beat': `${beat}s` } as CSSProperties}>{pic && <img src={pic} alt={title ?? ''} draggable={false} />}{mate.axe && <GuitarPicture spec={l.guitar} photo={photo} />}</span>;
-  return <Chibi spec={specOf(id, l, l.you.myGuitar && id === p.active)} title={title} playing={playing} beat={beat} locked={locked} photo={photo} />;
+  const p = useProgress(), y = p.look.you, mate = p.crew.find((c) => c.id === id), me = id === 'you';
+  const mine = usePic(mate?.pic ?? (me && y.cat === 'mine' ? y.pic : ''));
+  const src = mate ? mine : (me && y.cat === 'mine' && mine) || `./cats/${me ? (y.cat === 'mine' ? 'mochi' : y.cat) : id}.webp`;
+  const shape: { size?: number; flip?: boolean } = mate ?? (me ? y : {}), css = { '--beat': `${beat}s`, '--edge': y.edge, '--edge-c': y.edgeColor, '--size': (shape.size ?? 100) / 100, '--lean': `${me ? y.tilt : 0}deg`, '--way': shape.flip ? -1 : 1 } as CSSProperties;
+  return <span className={`cutout fx-${y.effect} dance-${y.dance}${playing ? ' playing' : ''}${locked ? ' locked' : ''}`} style={css}><span>{src && <img src={src} alt={title ?? ''} draggable={false} />}</span></span>;
 }
 
 export function BandStage({ ids }: { ids: string[] }) {

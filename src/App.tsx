@@ -9,7 +9,7 @@ import type { Song } from './lib/songs.ts';
 import { getProgress, today, useProgress, yesterday } from './lib/store.ts';
 import { AddSong, type AddStart } from './screens/AddSong.tsx';
 import { Customize } from './screens/Customize.tsx';
-import { addPeople, Figures, Unbox } from './screens/Figures.tsx';
+import { addPeople, Figures, isPack, Unbox } from './screens/Figures.tsx';
 import { Home } from './screens/Home.tsx';
 import { Lesson, Lessons } from './screens/Lessons.tsx';
 import { Play } from './screens/Play.tsx';
@@ -72,7 +72,7 @@ export function App() {
   const streak = p.streak.last === today() || p.streak.last === yesterday() ? p.streak.count : 0;
   return (
     <div className="app" onDragOver={(e) => { if (!song && !add && !shop && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.target === e.currentTarget) setOver(false); }}
-      onDrop={(e) => { setOver(false); if (song || add || shop) return; e.preventDefault(); const fs = [...e.dataTransfer.files], f = fs[0]; if (f?.type.startsWith('image/')) void addPeople(fs).then((id) => { setGuest(id); go('figures'); }).catch((x: Error) => toast(x.message)); else if (f) setAdd({ file: f }); }}>
+      onDrop={(e) => { setOver(false); if (song || add || shop) return; e.preventDefault(); const fs = [...e.dataTransfer.files], f = fs[0]; if (f && (f.type.startsWith('image/') || isPack(f))) void addPeople(fs).then((id) => { setGuest(id); go('figures'); }).catch((x: Error) => toast(x.message)); else if (f) setAdd({ file: f }); }}>
       {song ? <Play key={route.join('/')} song={song} lesson={step} slow={!!step && slow === 'slow'} go={go} onExit={exit} onFigures={onFigures} shop={openShop} /> : <>
         <header className="top">
           <a className="logo" href="#/home">{p.look.home.title || 'Guitar Player'}</a>

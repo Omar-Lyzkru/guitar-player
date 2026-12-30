@@ -5,7 +5,7 @@ import { cleanLook, DEFAULT, type Look, type Sec } from './look.ts';
 export type Best = { acc: number; stars: number; speed: number };
 export type Settings = { micDevice: string; micLatency: number; headphones: boolean };
 /** Your own name, picture and notes for a song. */
-export type Mate = { id: string; name: string; pic: string; raw: string; cut: boolean; axe?: boolean };
+export type Mate = { id: string; name: string; pic: string; raw: string; cut: boolean; flip?: boolean; size?: number };
 export type Edit = { title?: string; artist?: string; note?: string; /** A photo of yours, by id */ cover?: string; /** An album picture found online */ art?: string };
 export type Progress = {
   v: 1; xp: number; picks: number;
@@ -52,7 +52,7 @@ export function upgrade(p: any): Progress {
   return {
     ...FRESH, ...p, stats: { ...FRESH.stats, ...p.stats }, settings: { ...FRESH.settings, ...p.settings }, look, path: p.path && typeof p.path === 'object' ? p.path : {},
     looks: (Array.isArray(p.looks) ? p.looks : []).map((x: any) => ({ name: String(x?.name ?? 'Look').slice(0, 30), look: cleanLook(x?.look) })),
-    crew: (Array.isArray(p.crew) ? p.crew : []).filter((c: any) => typeof c?.id === 'string' && typeof c.pic === 'string').map((c: any) => ({ id: c.id, name: String(c.name ?? '').slice(0, 24), pic: c.pic, raw: String(c.raw ?? c.pic), cut: !!c.cut, axe: !!c.axe })), lineup: Array.isArray(p.lineup) ? p.lineup.filter((x: any) => typeof x === 'string') : [],
+    crew: (Array.isArray(p.crew) ? p.crew : []).filter((c: any) => typeof c?.id === 'string' && typeof c.pic === 'string').map((c: any) => ({ id: c.id, name: String(c.name ?? '').slice(0, 24), pic: c.pic, raw: String(c.raw ?? c.pic), cut: !!c.cut, flip: !!c.flip, size: Math.max(60, Math.min(130, +c.size || 100)) })), lineup: Array.isArray(p.lineup) ? p.lineup.filter((x: any) => typeof x === 'string') : [],
     figures: [...new Set(['patch', ...(p.figures ?? [])])] as string[],
   };
 }

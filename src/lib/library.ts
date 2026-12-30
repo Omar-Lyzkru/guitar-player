@@ -101,7 +101,7 @@ export function picURL(id: string): Promise<string> {
   if (!u) { u = run<Pic | undefined>('readonly', (s) => s.get(id), 'pics').then((p) => (p ? URL.createObjectURL(p.blob) : '')).catch(() => ''); urls.set(id, u); }
   return u;
 }
-const usedPics = (p: Progress) => new Set([p.look, ...p.looks.map((l) => l.look)].flatMap((l) => [l.guitar.pic, l.theme.pic, l.stage.pic]).concat(Object.values(p.edits).map((e) => e.cover ?? ''), p.crew.flatMap((c) => [c.pic, c.raw])).filter(Boolean));
+const usedPics = (p: Progress) => new Set([p.look, ...p.looks.map((l) => l.look)].flatMap((l) => [l.guitar.pic, l.you.pic, l.theme.pic, l.stage.pic]).concat(Object.values(p.edits).map((e) => e.cover ?? ''), p.crew.flatMap((c) => [c.pic, c.raw])).filter(Boolean));
 
 // ------------------------------------------------------------- backup file, to move between computers
 

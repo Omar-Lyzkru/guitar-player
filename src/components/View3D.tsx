@@ -4,7 +4,6 @@ import { calm } from '../lib/apply.ts';
 import { type GuitarSpec, type Look } from '../lib/look.ts';
 import { picURL } from '../lib/library.ts';
 import { useLook } from '../lib/store.ts';
-import { GuitarPicture } from './Chibi.tsx';
 
 const studio = () => import('../three/studio.ts'), guitars = () => import('../three/guitar.ts');
 export const load3D = () => Promise.all([studio(), guitars()]);
@@ -51,7 +50,7 @@ export function LiveGuitar({ spec, title, zoom, onReady }: { spec: GuitarSpec; t
     }, 60);
     return () => { on = false; clearTimeout(t); };
   }, [show, mode, JSON.stringify(spec)]);
-  return show ? <canvas ref={ref} className="live" role="img" aria-label={title ?? 'Your guitar. Drag to turn it.'} /> : mode === 'none' ? <GuitarPicture spec={spec} /> : null;
+  return show ? <canvas ref={ref} className="live" role="img" aria-label={title ?? 'Your guitar. Drag to turn it.'} /> : mode === 'none' ? <img src="./title.webp" className="live flat" alt={title ?? 'Your guitar'} /> : null;
 }
 
 /** A picture of yours, by id. */

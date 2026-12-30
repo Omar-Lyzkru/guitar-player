@@ -19,16 +19,15 @@ export type Group = { name: string; items: Control[] };
 export const BODIES: Opt[] = [['double', 'Double cut'], ['single', 'Single cut'], ['slab', 'Slab'], ['horns', 'Twin horns'], ['offset', 'Offset'], ['vee', 'Flying V'], ['bolt', 'Lightning'], ['hollow', 'Hollow body'], ['acoustic', 'Acoustic']];
 const FONTS: Opt[] = [['Shrikhand', 'Shrikhand'], ['Righteous', 'Righteous'], ['Bungee', 'Bungee'], ['Monoton', 'Monoton'], ['Rye', 'Rye'], ['Permanent Marker', 'Marker'], ['Metal Mania', 'Metal Mania'], ['Bebas Neue', 'Bebas Neue'], ['Press Start 2P', '8-bit'], ['Archivo Variable', 'Archivo']];
 const TEXT_FONTS: Opt[] = [['Archivo Variable', 'Archivo'], ['Nunito Variable', 'Nunito'], ['Atkinson Hyperlegible', 'Hyperlegible'], ['OpenDyslexic', 'OpenDyslexic']];
-export const SCENES: Opt[] = [['club', 'Club'], ['arena', 'Arena'], ['theatre', 'Ballet Onstage, Degas'], ['garage', 'Garage'], ['rooftop', 'Rooftop'], ['space', 'Space'], ['campfire', 'Camp Fire, Homer'], ['wave', 'The Great Wave, Hokusai'], ['wheat', 'Wheat Field, Van Gogh'], ['storm', 'Northeaster, Homer'], ['stars', 'Landscape with Stars, Cross'], ['winter', 'Frozen River, Van der Neer'], ['plain', 'No backdrop'], ['mine', 'My photo']];
-export const HOME: Opt[] = [['gig', 'The stage'], ['lesson', 'Next lesson'], ['daily', 'Daily picks'], ['quests', 'Quests'], ['next', 'Next figure'], ['songs', 'Songs'], ['stats', 'My numbers']];
+export const SCENES: Opt[] = [['circus', 'Circus Sideshow, Seurat'], ['crowd', 'The Crowd, Homer'], ['prison', 'Imaginary Prison, Piranesi'], ['bridge', 'Ryōgoku Bridge, Hiroshige'], ['starhall', 'Hall of Stars, Schinkel'], ['theatre', 'Ballet Onstage, Degas'], ['campfire', 'Camp Fire, Homer'], ['wave', 'The Great Wave, Hokusai'], ['wheat', 'Wheat Field, Van Gogh'], ['storm', 'Northeaster, Homer'], ['stars', 'Landscape with Stars, Cross'], ['winter', 'Frozen River, Van der Neer'], ['plain', 'No backdrop'], ['mine', 'My photo']];
+/** Backdrops that were replaced, so older saves and look codes still open on something close. */
+const MOVED: Record<string, string> = { club: 'circus', arena: 'crowd', garage: 'prison', rooftop: 'bridge', space: 'starhall' };
+export const HOME: Opt[] = [['gig', 'The stage'], ['lesson', 'Next lesson'], ['daily', 'Daily picks'], ['quests', 'Quests'], ['next', 'Next cat'], ['songs', 'Songs'], ['stats', 'My numbers']];
 export const RIFFS: Opt[] = [['garage', 'Garage riff'], ['blues', 'Slow blues'], ['surf', 'Surf run'], ['folk', 'Fingerpicking'], ['metal', 'Heavy'], ['none', 'Silence']];
 export const TONES: Opt[] = [['song', 'As written'], ['24', 'Nylon string'], ['25', 'Steel string'], ['26', 'Jazz box'], ['27', 'Clean electric'], ['28', 'Palm muted'], ['29', 'Overdrive'], ['30', 'Distortion'], ['105', 'Banjo'], ['104', 'Sitar'], ['0', 'Piano'], ['12', 'Marimba'], ['80', '8-bit synth'], ['40', 'Violin']];
 
 const guitarish = (l: Look) => l.guitar.body !== 'acoustic';
-const HAIR: Opt[] = [['none', 'None'], ['messy', 'Messy'], ['spiky', 'Spiky'], ['swoop', 'Swoop'], ['bob', 'Bob'], ['short', 'Short'], ['long', 'Long'], ['mohawk', 'Mohawk'], ['afro', 'Afro'], ['pigtails', 'Pigtails'], ['quiff', 'Quiff'], ['bun', 'Bun'], ['curls', 'Curls'], ['wig', 'Powdered wig']];
-const HATS: Opt[] = [['none', 'None'], ['beanie', 'Beanie'], ['fedora', 'Fedora'], ['cowboy', 'Cowboy hat'], ['cap', 'Cap'], ['captain', 'Captain'], ['crown', 'Crown'], ['top', 'Top hat'], ['phones', 'Headphones'], ['horns', 'Horns'], ['cat', 'Cat ears'], ['flower', 'Flower'], ['band', 'Headband']];
-const TOPS: Opt[] = [['tee', 'T-shirt'], ['stripes', 'Striped tee'], ['jacket', 'Leather jacket'], ['suit', 'Suit'], ['hoodie', 'Hoodie'], ['star', 'Star tee'], ['poncho', 'Poncho'], ['royal', 'Royal coat'], ['sweater', 'Big sweater'], ['track', 'Track jacket'], ['coat', 'Long coat'], ['robe', 'Robe'], ['disco', 'Disco shirt'], ['astro', 'Space suit']];
-const EXTRAS: Opt[] = [['none', 'Nothing'], ['cake', 'Slice of cake'], ['menace', 'Menacing bolts'], ['plaster', 'Plaster'], ['patch', 'Eye patch'], ['mole', 'Beauty spot'], ['medal', 'Star chain'], ['astro', 'Space helmet']];
+const MY_CATS: Opt[] = [['mochi', 'Mochi'], ['tiger', 'Tiger'], ['smudge', 'Smudge'], ['pepper', 'Pepper'], ['mine', 'My picture']];
 
 export const SECTIONS = [
   { id: 'guitar', name: 'My guitar', view: 'guitar', groups: [
@@ -55,26 +54,20 @@ export const SECTIONS = [
       { k: 'headPaint', t: 'toggle', label: 'Paint the headstock to match', d: false },
     ] },
   ] },
-  { id: 'you', name: 'My figure', view: 'you', groups: [
-    { name: 'Face', items: [
+  { id: 'you', name: 'My character', view: 'you', groups: [
+    { name: 'Me', items: [
       { k: 'name', t: 'text', label: 'Name', d: 'You', max: 18, keep: true, local: true },
-      { k: 'skin', t: 'color', label: 'Skin', d: '#d79a6e' },
-      { k: 'eyes', t: 'pick', label: 'Eyes', d: 'dots', o: [['dots', 'Bright'], ['sparkle', 'Sparkly'], ['sleepy', 'No sleep'], ['tired', 'Over it'], ['wide', 'Startled'], ['fierce', 'Fierce'], ['smoulder', 'Smoulder'], ['lash', 'Closed'], ['glasses', 'Glasses'], ['shades', 'Shades'], ['stars', 'Star glasses'], ['cat', 'Cat'], ['paint', 'Face paint']] },
-      { k: 'iris', t: 'color', label: 'Eye color', d: '#6b4423' },
-      { k: 'mouth', t: 'pick', label: 'Mouth', d: 'smile', o: [['smile', 'Smile'], ['grin', 'Grin'], ['open', 'Happy'], ['shout', 'Shouting'], ['smirk', 'Smirk'], ['cat', 'Cat smile'], ['stitch', 'Stitched'], ['flat', 'Serious']] },
-      { k: 'beard', t: 'pick', label: 'Beard', d: 'none', o: [['none', 'None'], ['stubble', 'Goatee'], ['full', 'Full'], ['long', 'Long'], ['tash', 'Mustache']] },
-    ] },
-    { name: 'Hair and hat', items: [
-      { k: 'hair', t: 'pick', label: 'Hair', d: 'quiff', o: HAIR }, { k: 'hairColor', t: 'color', label: 'Hair color', d: '#3a2113' },
-      { k: 'hat', t: 'pick', label: 'Hat', d: 'phones', o: HATS }, { k: 'hatColor', t: 'color', label: 'Hat color', d: '#e5402b', when: (l) => l.you.hat !== 'none' },
-    ] },
-    { name: 'Clothes', items: [
-      { k: 'topStyle', t: 'pick', label: 'Top', d: 'jacket', o: TOPS }, { k: 'top', t: 'color', label: 'Top color', d: '#23282d' }, { k: 'top2', t: 'color', label: 'Second color', d: '#fbfaf3' },
-      { k: 'legs', t: 'color', label: 'Legs', d: '#27406e' }, { k: 'shoes', t: 'color', label: 'Shoes', d: '#e5402b' },
-      { k: 'extra', t: 'pick', label: 'Goes with', d: 'none', o: EXTRAS },
+      { k: 'cat', t: 'pick', label: 'Picture', d: 'mochi', o: MY_CATS },
+      { k: 'pic', t: 'pic', label: 'My picture', d: '', when: (l) => l.you.cat === 'mine' },
+      { k: 'flip', t: 'toggle', label: 'Face the other way', d: false },
+      { k: 'size', t: 'range', label: 'Size', d: 100, min: 60, max: 130, step: 5, unit: '%', keep: true },
+      { k: 'tilt', t: 'range', label: 'Lean', d: 0, min: -12, max: 12, step: 1, unit: '°' },
     ] },
     { name: 'The whole band', items: [
-      { k: 'myGuitar', t: 'toggle', label: 'Whoever is on stage plays my guitar', d: true, keep: true },
+      { k: 'edge', t: 'range', label: 'Sticker edge', d: 3, min: 0, max: 8, step: 1, unit: ' px' },
+      { k: 'edgeColor', t: 'color', label: 'Edge color', d: '#ffffff', when: (l) => l.you.edge > 0 },
+      { k: 'effect', t: 'pick', label: 'Photo effect', d: 'none', o: [['none', 'None'], ['pop', 'Loud'], ['mono', 'Black and white'], ['copy', 'Photocopy'], ['old', 'Old photo'], ['faded', 'Faded'], ['negative', 'Negative']] },
+      { k: 'dance', t: 'pick', label: 'Dance', d: 'sway', o: [['sway', 'Sway'], ['bop', 'Bop'], ['hop', 'Hop'], ['stomp', 'Stomp'], ['wild', 'Go wild'], ['none', 'Stand still']] },
     ] },
   ] },
   { id: 'theme', name: 'Colors and type', view: 'theme', groups: [
@@ -97,7 +90,7 @@ export const SECTIONS = [
   ] },
   { id: 'stage', name: 'Stage', view: 'notes', groups: [
     { name: 'Venue', items: [
-      { k: 'scene', t: 'pick', label: 'Backdrop', d: 'club', o: SCENES },
+      { k: 'scene', t: 'pick', label: 'Backdrop', d: 'circus', o: SCENES },
       { k: 'pic', t: 'pic', label: 'My backdrop', d: '', when: (l) => l.stage.scene === 'mine' },
       { k: 'color', t: 'color', label: 'Stage color', d: '#0f1a1d' },
       { k: 'dim', t: 'range', label: 'Darken the backdrop', d: 62, min: 0, max: 95, step: 1, unit: '%', keep: true },
@@ -130,7 +123,7 @@ export const SECTIONS = [
       { k: 'chords', t: 'toggle', label: 'Chord names above the strings', d: true, keep: true },
       { k: 'neck', t: 'toggle', label: 'Guitar neck', d: true, keep: true },
       { k: 'boxes', t: 'toggle', label: 'Chord diagrams', d: true, keep: true },
-      { k: 'buddy', t: 'toggle', label: 'Figure beside the neck', d: true, keep: true },
+      { k: 'buddy', t: 'toggle', label: 'Band member beside the neck', d: true, keep: true },
       { k: 'hud', t: 'toggle', label: 'Live score', d: true, keep: true },
       { k: 'lefty', t: 'toggle', label: 'Left-handed neck', d: false, keep: true, local: true },
     ] },
@@ -176,7 +169,7 @@ export const SECTIONS = [
 ] satisfies { id: string; name: string; view: string; groups: Group[] }[] as { id: Sec; name: string; view: 'guitar' | 'you' | 'theme' | 'notes' | 'sound' | ''; groups: Group[] }[];
 
 export type GuitarSpec = { body: string; finish: string; color: string; color2: string; pic: string; wear: number; guard: string; pickups: string; pickupColor: string; metal: string; strap: boolean; strapColor: string; neck: string; inlay: string; head: string; headPaint: boolean };
-export type YouSpec = { name: string; skin: string; eyes: string; mouth: string; beard: string; hair: string; hairColor: string; hat: string; hatColor: string; topStyle: string; top: string; top2: string; legs: string; shoes: string; myGuitar: boolean; iris: string; extra: string };
+export type YouSpec = { name: string; cat: string; pic: string; flip: boolean; size: number; tilt: number; edge: number; edgeColor: string; effect: string; dance: string };
 export type Look = {
   guitar: GuitarSpec; you: YouSpec;
   theme: { bg: string; card: string; ink: string; accent: string; sun: string; show: string; body: string; zoom: number; texture: string; pic: string; round: number; line: number; motion: string; graphics: string };
@@ -206,8 +199,8 @@ export function clean(c: Control, v: unknown): unknown {
   }
 }
 export function cleanLook(raw: unknown): Look {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Loose;
-  return Object.fromEntries(SECTIONS.map((s) => [s.id, Object.fromEntries(controls(s.id).map((c) => [c.k, clean(c, r[s.id]?.[c.k])]))])) as unknown as Look;
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Loose, scene = MOVED[String(r.stage?.scene)];
+  return Object.fromEntries(SECTIONS.map((s) => [s.id, Object.fromEntries(controls(s.id).map((c) => [c.k, clean(c, scene && s.id === 'stage' && c.k === 'scene' ? scene : r[s.id]?.[c.k])]))])) as unknown as Look;
 }
 
 // ------------------------------------------------------------- color sums
@@ -228,7 +221,7 @@ export const PRESETS: { id: string; name: string; look: Part }[] = [
   { id: 'neon', name: 'Midnight neon', look: {
     guitar: { body: 'offset', finish: 'metallic', color: '#3b2bd6', guard: 'black', pickupColor: '#15121f', metal: 'black', neck: 'ebony', inlay: 'blocks', strapColor: '#ff3fa4', head: 'inline', headPaint: true },
     theme: { bg: '#17122b', card: '#251d45', ink: '#f2ecff', accent: '#ff3fa4', sun: '#3df0e0', show: 'Monoton', texture: 'none', round: 60, line: 2 },
-    stage: { scene: 'rooftop', color: '#0c0918', light1: '#ff3fa4', light2: '#7a4bff', light3: '#3df0e0', lights: 85 }, notes: { shape: 'pill', burst: 'rings', ...strings('#ff3fa4', '#ff8a3f', '#ffe14a', '#4dff9c', '#3df0e0', '#8f7bff') }, sound: { riff: 'surf', click: 'beep' } } },
+    stage: { scene: 'bridge', color: '#0c0918', light1: '#ff3fa4', light2: '#7a4bff', light3: '#3df0e0', lights: 85 }, notes: { shape: 'pill', burst: 'rings', ...strings('#ff3fa4', '#ff8a3f', '#ffe14a', '#4dff9c', '#3df0e0', '#8f7bff') }, sound: { riff: 'surf', click: 'beep' } } },
   { id: 'tweed', name: 'Tweed and cream', look: {
     guitar: { body: 'slab', finish: 'natural', color: '#e8b765', guard: 'black', pickups: 'sss', pickupColor: '#1a1613', metal: 'chrome', neck: 'maple', strapColor: '#7a4522', head: 'inline' },
     theme: { bg: '#d9b26f', card: '#fff6e2', ink: '#3a2110', accent: '#8c3a1b', sun: '#e8a020', show: 'Rye', texture: 'tweed', round: 60, line: 3 },
@@ -236,7 +229,7 @@ export const PRESETS: { id: string; name: string; look: Part }[] = [
   { id: 'punk', name: 'Photocopied', look: {
     guitar: { body: 'single', finish: 'checker', color: '#f6f6f2', color2: '#111111', guard: 'none', pickups: 'h', pickupColor: '#111111', metal: 'black', neck: 'ebony', wear: 60, strapColor: '#ffe600', head: 'three' },
     theme: { bg: '#ffe600', card: '#ffffff', ink: '#0c0c0c', accent: '#e6006f', sun: '#ffe600', show: 'Permanent Marker', texture: 'dots', round: 0, line: 5 },
-    stage: { scene: 'garage', color: '#101010', light1: '#ffe600', light2: '#ffffff', light3: '#e6006f' }, notes: { shape: 'tile', burst: 'notes', ...strings('#ff4fa3', '#ffe600', '#ffffff', '#5ad1ff', '#ff8a00', '#ff3b30') }, sound: { riff: 'garage', pluck: 'fuzz' } } },
+    stage: { scene: 'prison', color: '#101010', light1: '#ffe600', light2: '#ffffff', light3: '#e6006f' }, notes: { shape: 'tile', burst: 'notes', ...strings('#ff4fa3', '#ffe600', '#ffffff', '#5ad1ff', '#ff8a00', '#ff3b30') }, sound: { riff: 'garage', pluck: 'fuzz' } } },
   { id: 'camp', name: 'Campfire', look: {
     guitar: { body: 'acoustic', finish: 'natural', color: '#e2a65a', guard: 'tortoise', metal: 'gold', neck: 'rosewood', inlay: 'dots', strapColor: '#4c6b3a', head: 'three' },
     theme: { bg: '#33513f', card: '#f7efdc', ink: '#1f2a1f', accent: '#d2622a', sun: '#ffc04d', show: 'Righteous', texture: 'wood', round: 120, line: 3 },
@@ -244,15 +237,15 @@ export const PRESETS: { id: string; name: string; look: Part }[] = [
   { id: 'metal', name: 'Steel and thunder', look: {
     guitar: { body: 'vee', finish: 'gloss', color: '#111114', guard: 'none', pickups: 'hh', pickupColor: '#0a0a0b', metal: 'black', neck: 'ebony', inlay: 'fins', head: 'point', headPaint: true, strapColor: '#5c0d12' },
     theme: { bg: '#1a1a1d', card: '#2a2a2f', ink: '#f1efea', accent: '#c3121d', sun: '#ff6a2a', show: 'Metal Mania', texture: 'tolex', round: 20, line: 2 },
-    stage: { scene: 'arena', color: '#0a0708', light1: '#ff2a1c', light2: '#ffffff', light3: '#ff6a1c', lights: 95 }, notes: { shape: 'gem', burst: 'fire', tilt: 16, ...strings('#f5f5f0', '#ffc9a0', '#ff9a4d', '#ff6a2a', '#ff3b2a', '#c81e4a') }, sound: { tone: '30', riff: 'metal', pluck: 'fuzz', click: 'hat' } } },
+    stage: { scene: 'crowd', color: '#0a0708', light1: '#ff2a1c', light2: '#ffffff', light3: '#ff6a1c', lights: 95 }, notes: { shape: 'gem', burst: 'fire', tilt: 16, ...strings('#f5f5f0', '#ffc9a0', '#ff9a4d', '#ff6a2a', '#ff3b2a', '#c81e4a') }, sound: { tone: '30', riff: 'metal', pluck: 'fuzz', click: 'hat' } } },
   { id: 'bit', name: '8-bit', look: {
     guitar: { body: 'bolt', finish: 'stripes', color: '#36d13b', color2: '#0b2d7a', guard: 'white', pickups: 'hh', metal: 'chrome', neck: 'maple', inlay: 'blocks', head: 'point' },
     theme: { bg: '#5c94fc', card: '#fcfcfc', ink: '#0a1030', accent: '#d82800', sun: '#fcd000', show: 'Press Start 2P', texture: 'check', round: 0, line: 4 },
-    stage: { scene: 'space', color: '#050514', light1: '#fcd000', light2: '#5c94fc', light3: '#58f898' }, notes: { shape: 'tile', burst: 'sparks', ...strings('#f878f8', '#58d854', '#fc9838', '#3cbcfc', '#f8d820', '#f83800') }, sound: { tone: '80', click: 'beep', riff: 'surf' } } },
+    stage: { scene: 'starhall', color: '#050514', light1: '#fcd000', light2: '#5c94fc', light3: '#58f898' }, notes: { shape: 'tile', burst: 'sparks', ...strings('#f878f8', '#58d854', '#fc9838', '#3cbcfc', '#f8d820', '#f83800') }, sound: { tone: '80', click: 'beep', riff: 'surf' } } },
   { id: 'gum', name: 'Bubblegum', look: {
     guitar: { body: 'horns', finish: 'sparkle', color: '#ff7eb6', color2: '#ffd1ea', guard: 'pearl', pickups: 'hh', pickupColor: '#ffffff', metal: 'gold', neck: 'maple', inlay: 'stars', head: 'three', headPaint: true, strapColor: '#9a7bff' },
     theme: { bg: '#ffc2de', card: '#fffafd', ink: '#4a1740', accent: '#8a4bdb', sun: '#ffcf33', show: 'Bungee', texture: 'dots', round: 180, line: 3 },
-    stage: { scene: 'arena', color: '#1d0f24', light1: '#ff7eb6', light2: '#b79bff', light3: '#7fe0ff' }, notes: { shape: 'pick', burst: 'notes', ...strings('#ff8fc4', '#ffc46b', '#fff08a', '#8ff0b5', '#86d9ff', '#c5a3ff') }, sound: { riff: 'folk' } } },
+    stage: { scene: 'crowd', color: '#1d0f24', light1: '#ff7eb6', light2: '#b79bff', light3: '#7fe0ff' }, notes: { shape: 'pick', burst: 'notes', ...strings('#ff8fc4', '#ffc46b', '#fff08a', '#8ff0b5', '#86d9ff', '#c5a3ff') }, sound: { riff: 'folk' } } },
   { id: 'clear', name: 'Big and clear', look: {
     guitar: { body: 'double', finish: 'gloss', color: '#0072b2', guard: 'white', neck: 'maple' },
     theme: { bg: '#ffffff', card: '#ffffff', ink: '#000000', accent: '#0b4f8a', sun: '#ffd400', show: 'Archivo Variable', body: 'Atkinson Hyperlegible', texture: 'none', round: 60, line: 4 },
@@ -280,14 +273,14 @@ export function shuffle(now: Look, secs: Sec[]): Look {
       if (c.keep || c.t === 'pic' || c.t === 'text' || c.t === 'key' || c.t === 'order') continue;
       if (c.t === 'pick') out[s][c.k] = any(c.o.filter((o) => o[0] !== 'photo' && o[0] !== 'mine'))[0];
       if (c.t === 'toggle') out[s][c.k] = Math.random() < 0.6;
-      if (c.t === 'range') out[s][c.k] = c.k === 'wear' ? (Math.random() < 0.6 ? 0 : Math.round(Math.random() * 14) * 5) : c.k === 'tilt' ? any([0, 0, 0, 12, 20]) : c.min + Math.round((Math.random() * (c.max - c.min)) / c.step) * c.step;
+      if (c.t === 'range') out[s][c.k] = c.k === 'wear' ? (Math.random() < 0.6 ? 0 : Math.round(Math.random() * 14) * 5) : c.k === 'tilt' ? any(s === 'you' ? [0, 0, 0, -6, 6] : [0, 0, 0, 12, 20]) : c.min + Math.round((Math.random() * (c.max - c.min)) / c.step) * c.step;
       if (c.t === 'color') out[s][c.k] = hsl(Math.random() * 360, 0.35 + Math.random() * 0.55, 0.3 + Math.random() * 0.45);
     }
     const h = Math.random() * 360, dark = Math.random() < 0.4, off = any([30, 150, 180, 210]);
     if (s === 'theme') Object.assign(out.theme, { bg: hsl(h, dark ? 0.35 : 0.5, dark ? 0.13 : 0.68), card: hsl(h, dark ? 0.28 : 0.6, dark ? 0.22 : 0.97), ink: hsl(h, 0.3, dark ? 0.94 : 0.12), accent: hsl(h + off, 0.75, dark ? 0.58 : 0.42), sun: hsl(h + off + 40, 0.95, 0.6), line: any([2, 3, 3, 4]), round: any([0, 40, 100, 140, 200]) });
     if (s === 'notes') for (let i = 0; i < 6; i++) out.notes[`s${i + 1}`] = hsl(h + i * 52, 0.85, 0.66);
     if (s === 'stage') Object.assign(out.stage, { color: hsl(h, 0.35, 0.07), light1: hsl(h, 0.95, 0.62), light2: hsl(h + 60, 0.9, 0.65), light3: hsl(h + off, 0.9, 0.62) });
-    if (s === 'you') { out.you.skin = any(['#f3d3bb', '#e9b48a', '#d79a6e', '#c98f63', '#a8683f', '#8d5a36', '#6a4026', '#8fc7e8', '#9bd48a']); out.you.hairColor = any(['#1c1512', '#3a2113', '#74402a', '#c98a3a', '#e8d08a', '#c9d1d6', '#e5402b', '#35c46f', '#b678f2', '#41a8ff']); }
+    if (s === 'you') out.you.edgeColor = any(['#ffffff', '#ffffff', '#101614', hsl(h, 0.9, 0.62)]);
   }
   return cleanLook(out);
 }

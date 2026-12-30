@@ -162,7 +162,7 @@ function Done({ won, s, leave }: { won: Passed; s: Step; leave: (to: string) => 
       <div className="results">
         <Prize won={won} />
         {!won.first && <p>“{s.title}” still sounds good.</p>}
-        <ul className="loot">{won.picks > 0 && <li><Icon n="pick" />{won.picks} picks</li>}{won.figures.length > 0 && <li>New figure waiting</li>}</ul>
+        <ul className="loot">{won.picks > 0 && <li><Icon n="pick" />{won.picks} picks</li>}{won.figures.length > 0 && <li>New cat waiting</li>}</ul>
         <div className="row">{won.next && <button className="btn" onClick={leave(`lessons/${won.next.id}`)}>Next: {won.next.title}</button>}<button className="btn ghost" onClick={leave('lessons')}>See the path</button></div>
       </div>
     </Modal>

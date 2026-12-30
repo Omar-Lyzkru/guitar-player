@@ -27,7 +27,7 @@ const gig = (id: string, title: string, song: string, speed: number, cards: Card
 const open = (...s: number[]) => s.map((string) => ({ string, fret: 0 }));
 
 export const CHAPTERS: Chapter[] = [
-  { id: 'plug-in', name: 'Plug in', about: 'Get in tune and make some noise', host: 'patch', scene: 'garage', steps: [
+  { id: 'plug-in', name: 'Plug in', about: 'Get in tune and make some noise', host: 'patch', scene: 'prison', steps: [
     { id: 'strings', title: 'Meet the strings', kind: 'know', goal: 'Find three strings.', cards: [
       { title: 'Get comfortable', say: 'Sit up and rest the guitar’s waist on your leg, with the neck pointing slightly up. Drop your shoulders. If anything hurts, move.' },
       { title: 'Six strings, six names', say: 'From thick to thin: E, A, D, G, B, e. Try “Eddie ate dynamite, good bye Eddie.” The drawing shows what you see looking down, so the thick one is nearest to you.', dots: open(6, 5, 4, 3, 2, 1) },
@@ -66,7 +66,7 @@ export const CHAPTERS: Chapter[] = [
       { title: 'Beethoven wrote this one', say: 'Almost every move goes to the note next door. There is one low G near the middle, on the open G string. Watch for it.', dots: [{ string: 1, fret: 0, label: 'E' }, { string: 1, fret: 1, label: 'F' }, { string: 1, fret: 3, label: 'G' }, { string: 2, fret: 1, label: 'C' }, { string: 2, fret: 3, label: 'D' }, { string: 3, fret: 0, label: 'G' }] },
     ]),
   ] },
-  { id: 'first-riff', name: 'First riff', about: 'Low strings, stronger fingers, faster picking', host: 'grim', scene: 'club', steps: [
+  { id: 'first-riff', name: 'First riff', about: 'Low strings, stronger fingers, faster picking', host: 'grim', scene: 'circus', steps: [
     play('walk', 'Low string walk', 'l-walk', 100, [
       { title: 'Go low', say: 'Riffs live on the thick strings. Here it’s open, 3 and 5. Don’t squeeze. Press only as hard as it takes for the buzz to stop.', dots: [{ string: 6, fret: 0 }, { string: 6, fret: 2, finger: 1 }, { string: 6, fret: 3, finger: 1 }, { string: 6, fret: 5, finger: 3 }] },
     ]),
@@ -83,7 +83,7 @@ export const CHAPTERS: Chapter[] = [
       { title: 'Now make it loud', say: 'Two strings and four frets, that’s the entire riff. Dig in with the pick. The same two bars come back again and again, so learn those first.', dots: [{ string: 6, fret: 0 }, { string: 6, fret: 2, finger: 1 }, { string: 6, fret: 3, finger: 2 }, { string: 6, fret: 5, finger: 4 }, { string: 5, fret: 0 }, { string: 5, fret: 3, finger: 2 }, { string: 5, fret: 5, finger: 4 }] },
     ]),
   ] },
-  { id: 'first-chords', name: 'First chords', about: 'Two shapes, and switching between them in time', host: 'midnight', scene: 'rooftop', steps: [
+  { id: 'first-chords', name: 'First chords', about: 'Two shapes, and switching between them in time', host: 'midnight', scene: 'bridge', steps: [
     { id: 'chord-box', title: 'Reading a chord box', kind: 'know', goal: 'Put both fingers of Em down.', cards: [
       { title: 'A chord is many strings at once', say: 'The box is the neck standing up, with the thick string on the left. Dots are fingers. An O above means play it open. An X means leave that string out.', chords: ['Em'] },
       { title: 'Your turn', say: 'This is E minor. Tap where the two fingers go.', chords: ['Em'], ask: [{ q: 'the finger on the A string', string: 5, fret: 2 }, { q: 'the finger on the D string', string: 4, fret: 2 }] },
@@ -118,7 +118,7 @@ export const CHAPTERS: Chapter[] = [
       { title: 'A full song, start to finish', say: 'Two verses, three chords, and a trumpet playing the tune. Pick “Words” at the top if you want to sing it. This is what all the rest was for.', chords: ['G', 'C', 'D'] },
     ]),
   ] },
-  { id: 'the-band', name: 'Join the band', about: 'Rock, blues and picking, so you can choose your road', host: 'king', scene: 'arena', steps: [
+  { id: 'the-band', name: 'Join the band', about: 'Rock, blues and picking, so you can choose your road', host: 'king', scene: 'crowd', steps: [
     play('power', 'Power Chord Stomp', 'power-stomp', 80, [
       { title: 'One shape, whole neck', say: 'A power chord is two strings. Slide the same shape up and down and you can play most of rock. Rest your other fingers on the strings you don’t want.', chords: ['E5', 'G5', 'A5'] },
     ]),

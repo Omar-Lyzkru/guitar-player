@@ -7,14 +7,14 @@ import { LiveGuitar, usePic, useScene } from '../components/View3D.tsx';
 import { loadFonts } from '../lib/apply.ts';
 import { audio, click, pluck, riff, sfx } from '../lib/audio.ts';
 import type { Judge } from '../lib/judge.ts';
-import { exportBackup, importBackup, refresh, savePic } from '../lib/library.ts';
+import { exportBackup, importBackup, refresh, savePerson, savePic } from '../lib/library.ts';
 import { applyPart, controls, DEFAULT, fromCode, mix, PRESETS, SECTIONS, shuffle, toCode, type Control, type GuitarSpec, type Look, type Sec } from '../lib/look.ts';
 import { mic, Mic, micError } from '../lib/mic.ts';
 import { TUNING } from '../lib/music.ts';
 import { getProgress, setLook, setPart, setProgress, setSettings, today, useProgress } from '../lib/store.ts';
 
 type Tab = 'looks' | Sec | 'setup';
-const TABS: [Tab, string, string][] = [['looks', 'Looks', 'spark'], ['guitar', 'My guitar', 'guitar'], ['you', 'My figure', 'face'], ['theme', 'Colors and type', 'brush'], ['stage', 'Stage', 'lamp'], ['notes', 'Notes', 'notes'], ['sound', 'Sound', 'volume'], ['practice', 'Practice', 'loop'], ['home', 'Home and title', 'home'], ['setup', 'Mic and backup', 'mic']];
+const TABS: [Tab, string, string][] = [['looks', 'Looks', 'spark'], ['guitar', 'My guitar', 'guitar'], ['you', 'My character', 'face'], ['theme', 'Colors and type', 'brush'], ['stage', 'Stage', 'lamp'], ['notes', 'Notes', 'notes'], ['sound', 'Sound', 'volume'], ['practice', 'Practice', 'loop'], ['home', 'Home and title', 'home'], ['setup', 'Mic and backup', 'mic']];
 const RANDOM: Sec[] = ['guitar', 'you', 'theme', 'stage', 'notes'];
 const keyName = (k: string) => ({ ' ': 'Space', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' })[k] ?? (k.length === 1 ? k.toUpperCase() : k);
 
@@ -87,16 +87,16 @@ function Field({ c, s, look, set }: { c: Control; s: Sec; look: Look; set: (v: u
   if (c.t === 'range') return <div className="ctl"><label htmlFor={id} className="split"><span>{c.label}</span><output>{Number(v)}{c.unit}</output></label><input id={id} type="range" min={c.min} max={c.max} step={c.step} value={Number(v)} onChange={(e) => set(+e.target.value)} style={{ '--v': `${((Number(v) - c.min) / (c.max - c.min)) * 100}%` } as CSSProperties} />{note}</div>;
   if (c.t === 'text') return <label className="ctl field" htmlFor={id}>{c.label}<input id={id} type="text" value={String(v)} maxLength={c.max} onChange={(e) => set(e.target.value)} /></label>;
   if (c.t === 'key') return <div className="ctl split"><span>{c.label}</span><button className={`keycap${hear ? ' on' : ''}`} onClick={() => setHear(!hear)} aria-label={`${c.label}: ${keyName(String(v))}. Press to change.`}>{hear ? 'Press a key' : keyName(String(v))}</button></div>;
-  if (c.t === 'pic') return <div className="ctl"><span className="lab">{c.label}</span><div className="row">{pic && <img src={pic} alt="" className="thumb" />}<label className="btn small">{pic ? 'Change photo' : 'Choose a photo'}<input id={id} type="file" accept="image/*" className="sr" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setErr(''); try { set(await savePic(f)); } catch (x) { setErr((x as Error).message); } }} /></label>{pic && <button className="btn ghost small" onClick={() => set('')}>Remove</button>}</div>{err && <p className="err" role="alert">{err}</p>}<p className="small">Photos stay on this computer.</p></div>;
+  if (c.t === 'pic') return <div className="ctl"><span className="lab">{c.label}</span><div className="row">{pic && <img src={pic} alt="" className="thumb" />}<label className="btn small">{pic ? 'Change photo' : 'Choose a photo'}<input id={id} type="file" accept="image/*" className="sr" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setErr(''); try { set(await (s === 'you' ? savePerson(f, true) : savePic(f))); } catch (x) { setErr((x as Error).message); } }} /></label>{pic && <button className="btn ghost small" onClick={() => set('')}>Remove</button>}</div>{err && <p className="err" role="alert">{err}</p>}<p className="small">{s === 'you' ? 'A plain background is cut out for you. ' : ''}Photos stay on this computer.</p></div>;
   if (c.t === 'order') {
     const on = String(v).split(',').filter(Boolean), off = c.o.filter((o) => !on.includes(o[0]));
     const move = (i: number, d: number) => { const a = [...on]; [a[i], a[i + d]] = [a[i + d], a[i]]; set(a.join(',')); };
     return <div className="ctl"><span className="lab">{c.label}</span><ol className="order">{on.map((x, i) => <li key={x}><b>{c.o.find((o) => o[0] === x)![1]}</b><button className="round" disabled={!i} onClick={() => move(i, -1)} aria-label="Move up"><Icon n="up" /></button><button className="round" disabled={i === on.length - 1} onClick={() => move(i, 1)} aria-label="Move down"><Icon n="down" /></button><button className="round" onClick={() => set(on.filter((y) => y !== x).join(','))} aria-label="Take off"><Icon n="close" /></button></li>)}</ol>
       {off.length > 0 && <div className="opts">{off.map(([x, l]) => <button key={x} onClick={() => set([...on, x].join(','))}><Icon n="plus" size={16} />{l}</button>)}</div>}</div>;
   }
-  const scene = c.k === 'scene', font = s === 'theme' && (c.k === 'show' || c.k === 'body');
+  const pics = c.k === 'scene' ? 'scenes' : c.k === 'cat' ? 'cats' : '', font = s === 'theme' && (c.k === 'show' || c.k === 'body');
   return <div className="ctl" role="group" aria-label={c.label}><span className="lab">{c.label}</span>
-    <div className={`opts${scene ? ' pics' : ''}`}>{c.o.map(([x, l]) => <button key={x} aria-pressed={v === x} onClick={() => set(x)} style={font ? { fontFamily: `'${x}'` } : undefined}>{scene && x !== 'plain' && x !== 'mine' && <img src={`./scenes/${x}.webp`} alt="" loading="lazy" />}{l}</button>)}</div>{note}</div>;
+    <div className={`opts${pics ? ` pics ${pics}` : ''}`}>{c.o.map(([x, l]) => <button key={x} aria-pressed={v === x} onClick={() => set(x)} style={font ? { fontFamily: `'${x}'` } : undefined}>{pics && x !== 'plain' && x !== 'mine' && <img src={`./${pics}/${x}.webp`} alt="" loading="lazy" />}{l}</button>)}</div>{note}</div>;
 }
 
 // ------------------------------------------------------------- previews
@@ -119,9 +119,9 @@ function Preview({ view, look }: { view: string; look: Look }) {
   const pluckStrings = useRef<(i: number, a?: number) => void>(() => {});
   const strumIt = () => TUNING.map((m, i) => [m + [0, 0, 1, 2, 2, 0][i], i] as const).reverse().forEach(([m, i], k) => { pluck(m, { gain: 0.3, when: audio().currentTime + k * 0.05 }); setTimeout(() => pluckStrings.current(i), k * 50); });
   if (view === 'guitar' || view === 'sound') return <><LiveGuitar spec={look.guitar} onReady={(f) => { pluckStrings.current = f; }} /><button className="btn sun strum" onClick={strumIt}><Icon n="pick" />Strum it</button></>;
-  if (view === 'you') return <Figure id="you" playing title="Your figure" />;
+  if (view === 'you') return <Figure id="you" playing title="Your character" />;
   if (view === 'notes') return <NotesPreview look={look} />;
-  if (view === 'looks') return <><Figure id="you" playing title="Your figure with your guitar" /><Sample look={look} /></>;
+  if (view === 'looks') return <><Figure id="you" playing title="Your character" /><Sample look={look} /></>;
   return <Sample look={look} big />;
 }
 const Sample = ({ look, big }: { look: Look; big?: boolean }) => (
@@ -136,7 +136,7 @@ function Looks({ look, change }: { look: Look; change: (l: Look) => void }) {
   const chip = (l: { bg: string; card: string; accent: string; sun: string; ink: string; show: string }, title: string, g: GuitarSpec) => <><span className="swatch" style={{ background: l.bg, color: l.ink, fontFamily: `'${l.show}'` }}><b style={{ background: l.card }}>Aa</b><i style={{ background: l.accent }} /><i style={{ background: l.sun }} /><i style={{ background: g.color, outline: `3px solid ${mix(g.color2, '#000000', 0.1)}` }} /></span>{title}</>;
   const copy = async () => { const c = toCode(look); setCode(c); try { await navigator.clipboard.writeText(c); toast('Look code copied.'); } catch { toast('Copy the code from the box.'); } };
   return <>
-    <fieldset><legend>Ready-made looks</legend><div className="looks">{PRESETS.map((x) => { const l = applyPart(look, x.look); return <button key={x.id} onClick={() => { change(l); sfx.coin(); }}>{chip(l.theme, x.name, l.guitar)}</button>; })}</div><p className="small">Each changes the guitar, colors, stage, notes and sounds. Your figure, keys and practice settings stay put.</p></fieldset>
+    <fieldset><legend>Ready-made looks</legend><div className="looks">{PRESETS.map((x) => { const l = applyPart(look, x.look); return <button key={x.id} onClick={() => { change(l); sfx.coin(); }}>{chip(l.theme, x.name, l.guitar)}</button>; })}</div><p className="small">Each changes the guitar, colors, stage, notes and sounds. Your character, keys and practice settings stay put.</p></fieldset>
     <fieldset><legend>My looks</legend>
       {p.looks.length > 0 && <div className="looks">{p.looks.map((x, i) => <div key={i} className="mine"><button onClick={() => change({ ...x.look, home: look.home, practice: look.practice })}>{chip(x.look.theme, x.name, x.look.guitar)}</button><button className="round" aria-label={`Delete ${x.name}`} onClick={() => setProgress({ looks: p.looks.filter((_, k) => k !== i) })}><Icon n="trash" /></button></div>)}</div>}
       <form className="row end" onSubmit={(e) => { e.preventDefault(); const n = name.trim() || `Look ${p.looks.length + 1}`; setProgress({ looks: [...p.looks.filter((x) => x.name !== n), { name: n, look }] }); setName(''); toast(`Saved “${n}”.`); }}><label className="field">Save what you have now as<input id="look-name" type="text" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder={`Look ${p.looks.length + 1}`} /></label><button className="btn">Save look</button></form></fieldset>

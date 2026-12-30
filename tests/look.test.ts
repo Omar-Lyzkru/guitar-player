@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyPart, cleanLook, contrast, controls, DEFAULT, fromCode, PRESETS, readable, SECTIONS, shuffle, toCode, type Look, type Sec } from '../src/lib/look.ts';
+import { applyPart, cleanLook, contrast, controls, DEFAULT, fromCode, PRESETS, readable, SCENES, SECTIONS, shuffle, toCode, type Look, type Sec } from '../src/lib/look.ts';
+import { existsSync } from 'node:fs';
+import { CATS, SLEEVES } from '../src/lib/cats.ts';
+import { FIGURES } from '../src/lib/game.ts';
 import { cutOut } from '../src/lib/library.ts';
 import { upgrade } from '../src/lib/store.ts';
 
@@ -19,7 +22,7 @@ describe('looks', () => {
     expect(() => fromCode('hello', DEFAULT)).toThrow(); expect(() => fromCode('GP1.%%%%', DEFAULT)).toThrow();
   });
   it('never puts names, photos or messages in a code', () => {
-    const l: Look = structuredClone(DEFAULT); l.you.name = 'Zanzibar'; l.theme.pic = 'pic-secret'; l.guitar.pic = 'pic-secret'; l.stage.pic = 'pic-secret'; l.home.title = 'Zanzibar';
+    const l: Look = structuredClone(DEFAULT); l.you.name = 'Zanzibar'; l.theme.pic = 'pic-secret'; l.guitar.pic = 'pic-secret'; l.stage.pic = 'pic-secret'; l.you.pic = 'pic-secret'; l.home.title = 'Zanzibar';
     const c = toCode(l).replace(/^GP1\./, ''), text = atob(c.replace(/-/g, '+').replace(/_/g, '/'));
     expect(text).not.toContain('Zanzibar'); expect(text).not.toContain('pic-secret');
   });
@@ -33,6 +36,21 @@ describe('looks', () => {
   it('carries old saves over', () => {
     const p = upgrade({ v: 1, xp: 640, figures: ['patch', 'grim'], active: 'grim', settings: { leftHanded: true, uiSound: false, micLatency: 90 } } as never);
     expect([p.xp, p.active, p.look.notes.lefty, p.look.sound.ui, p.settings.micLatency]).toEqual([640, 'grim', true, false, 90]);
+  });
+});
+
+describe('pictures', () => {
+  const there = (f: string) => expect(existsSync(`public/${f}`), f).toBe(true);
+  it('every cat, sleeve and backdrop has its file, and every photo its credit', () => {
+    for (const f of FIGURES) expect(CATS[f.id], f.id).toBeTruthy();
+    for (const c of controls('you')) if (c.t === 'pick' && c.k === 'cat') for (const [x] of c.o) if (x !== 'mine') expect(CATS[x], x).toBeTruthy();
+    for (const [k, c] of Object.entries(CATS)) { there(`cats/${k}.webp`); expect(c.by && c.url.startsWith('https://www.flickr.com/')).toBeTruthy(); }
+    SLEEVES.forEach((_, i) => there(`sleeves/${i}.webp`));
+    for (const [s] of SCENES) if (s !== 'plain' && s !== 'mine') there(`scenes/${s}.webp`);
+  });
+  it('moves old backdrops and drawn figures on without breaking', () => {
+    const l = cleanLook({ stage: { scene: 'garage' }, you: { name: 'Sam', skin: '#d79a6e', hair: 'afro' } });
+    expect([l.stage.scene, l.you.name, l.you.cat]).toEqual(['prison', 'Sam', 'mochi']); expect('hair' in l.you).toBe(false);
   });
 });
 

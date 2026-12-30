@@ -312,7 +312,7 @@ function Results({ song, r, go, again, fix, exit, close, figures }: { song: Song
           <li><Icon n="pick" />{r.reward.picks + (r.passed?.picks ?? 0)} picks</li><li>{r.reward.xp} XP</li>
           {r.reward.record && <li>New best</li>}{r.reward.levelUp && <li>Level {r.reward.levelUp}</li>}
           {r.reward.quests.map((q) => <li key={q}>Quest: {q}</li>)}
-          {r.reward.figures.length > 0 && <li>New figure waiting</li>}
+          {r.reward.figures.length > 0 && <li>New cat waiting</li>}
         </ul>
         <div className="row">
           {r.passed?.next && <button className="btn" onClick={done(() => go(`lessons/${r.passed!.next!.id}`))}>Next: {r.passed.next.title}</button>}

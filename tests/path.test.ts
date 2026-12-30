@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CAST } from '../src/components/Chibi';
+import { CATS } from '../src/lib/cats';
+import { SCENES } from '../src/lib/look';
 import { findSong } from '../src/lib/library';
 import { chordShape } from '../src/lib/music';
 import { CHAPTERS, isAhead, nextStep, passStep, shortOf, skipTo, STEPS, stepOf } from '../src/lib/path';
@@ -12,7 +13,7 @@ beforeEach(() => setProgress(structuredClone(FRESH)));
 describe('lesson path', () => {
   it('every step points at something real', () => {
     expect(new Set(STEPS.map((s) => s.id)).size).toBe(STEPS.length);
-    for (const c of CHAPTERS) expect(CAST[c.host], c.host).toBeTruthy();
+    for (const c of CHAPTERS) { expect(CATS[c.host], c.host).toBeTruthy(); expect(SCENES.some((s) => s[0] === c.scene), c.scene).toBe(true); }
     for (const s of STEPS) {
       expect(s.cards.length, s.id).toBeGreaterThan(0);
       if (s.kind === 'play') expect(findSong(s.song), s.song).toBeTruthy();
