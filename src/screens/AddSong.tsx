@@ -5,13 +5,15 @@ import { bump } from '../lib/game.ts';
 import { detectText, midiParts, newId, songFromMidi, songFromText, type MidiPart } from '../lib/importers.ts';
 import { saveSong } from '../lib/library.ts';
 import { micError } from '../lib/mic.ts';
+import { useNoMic } from '../lib/nomic.ts';
 import { readScore } from '../lib/player.ts';
 import type { Song } from '../lib/songs.ts';
 import { getProgress } from '../lib/store.ts';
+import { tagsOf } from '../lib/tags.ts';
 
 export type AddTab = 'file' | 'paste' | 'record';
 export type AddStart = { tab?: AddTab; title?: string; artist?: string; art?: string; file?: File };
-const TAB_FILES = /\.(gp|gpx|gp3|gp4|gp5|gtp|xml|mxl|musicxml|capx|cap)$/i, MIDI = /\.(mid|midi)$/i, SOUND = /\.(mp3|wav|ogg|oga|flac|m4a|aac|webm|opus)$/i;
+const TAB_FILES = /\.(gp|gpx|gp3|gp4|gp5|gtp|xml|mxl|musicxml|capx|cap)$/i, MIDI = /\.(mid|midi)$/i, SOUND = /\.(mp3|wav|ogg|oga|flac|m4a|aac|webm|opus|mp4|wma|aif|aiff)$/i;
 const nameOf = (f: File) => f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
 
 export function AddSong({ start, close, play, onFigures }: { start: AddStart; close: () => void; play: (s: Song) => void; onFigures: (ids: string[]) => void }) {
@@ -35,6 +37,7 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
   const recRef = useRef(rec); recRef.current = rec;
   useEffect(() => () => recRef.current?.stop(), []);
 
+  const nomic = useNoMic();
   const save = async (s: Song, ownTitle: unknown = false) => {
     const full = { ...s, title: (!ownTitle && title.trim()) || s.title, artist: artist.trim() || s.artist, ...(start.art ? { art: start.art } : {}) };
     await saveSong(full).catch(() => toast('This browser couldn’t save the song. It works until you close the tab.'));
@@ -48,6 +51,15 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
   const attempt = async (f: () => Promise<void> | void) => { if (busy.current) return; busy.current = true; setErr(''); try { await f(); } catch (e) { if (alive.current) { setErr((e as Error).message); setWork(null); } } finally { busy.current = false; } };
 
   const take = (f: File) => attempt(async () => {
+    if (SOUND.test(f.name) || f.type.startsWith('audio/')) {
+      setTab('file'); setWork({ label: 'Reading the song', progress: 0 });
+      const t = await tagsOf(f), own = title.trim() || t.title || 'My song', by = artist.trim() || t.artist;
+      setTitle(own); setArtist(by);
+      const { songFromAudio } = await import('../lib/transcribe.ts');
+      const s = await songFromAudio(f, own, 'chords', (w) => { if (alive.current) setWork(w); });
+      if (alive.current) await save({ ...s, title: own, artist: by || 'From a file' }, true);
+      return;
+    }
     const name = title.trim() || nameOf(f);
     if (!title) setTitle(name);
     if (MIDI.test(f.name)) {
@@ -56,14 +68,13 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
       try { parts = midiParts(data); } catch { throw new Error('That MIDI file couldn’t be read.'); }
       if (!parts.length) throw new Error('That MIDI file has no melody parts in it.');
       setMidi({ data, parts }); setPart(parts[0].index);
-    } else if (SOUND.test(f.name) || f.type.startsWith('audio/')) { setClip({ blob: f, url: URL.createObjectURL(f) }); setTab('record'); }
-    else if (TAB_FILES.test(f.name)) {
+    } else if (TAB_FILES.test(f.name)) {
       const file = await f.arrayBuffer(), score = await readScore(file);
       if (!title && score.title) setTitle(score.title);
       await save({ id: newId(), title: score.title || name, artist: score.artist || 'Tab file', kind: 'song', source: 'file', style: 'Imported', level: 3, bpm: Math.round(score.tempo), file, addedAt: Date.now() }, !title && score.title);
     }
     else if (/\.(txt|tab|abc|crd|pro|chopro)$/i.test(f.name)) { setText(await f.text()); setTab('paste'); }
-    else throw new Error('That kind of file isn’t supported. Guitar Pro, MusicXML, MIDI, text tab, and audio files work.');
+    else throw new Error('That kind of file isn’t supported. Songs (MP3, WAV, M4A) and tabs (Guitar Pro, MusicXML, MIDI, text) work.');
   });
 
   const record = () => attempt(async () => {
@@ -90,18 +101,18 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
   return (
     <Modal title="Add a song" onClose={close} wide>
       <div className="seg wide" role="group" aria-label="How">
-        {([['file', 'From a file'], ['paste', 'Paste a tab'], ['record', 'From sound']] as const).map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => { setTab(k); setErr(''); }} disabled={!!work || !!rec}>{l}</button>)}
+        {([['file', 'From a file'], ['paste', 'Paste a tab'], ['record', 'Record it']] as const).filter(([k]) => k !== 'record' || !nomic || tab === 'record').map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => { setTab(k); setErr(''); }} disabled={!!work || !!rec}>{l}</button>)}
       </div>
       <div className="two"><label className="field">Title<input id="add-title" value={title} onChange={(e) => setTitle(e.target.value)} /></label><label className="field">Artist<input id="add-artist" value={artist} onChange={(e) => setArtist(e.target.value)} /></label></div>
 
-      {tab === 'file' && <>
+      {tab === 'file' && (work ? <div className="work" role="status"><p>{work.label}</p><div className="bar"><i style={{ width: `${work.progress * 100}%` }} /></div><p className="small">This runs on your own computer. The song is never uploaded.</p></div> : <>
         <label className={`drop${over ? ' over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); const f = e.dataTransfer.files[0]; if (f) void take(f); }}>
           <input type="file" className="sr" onChange={(e) => { const f = e.target.files?.[0]; if (f) void take(f); e.target.value = ''; }} />
-          <b>Drop a file here, or click to choose</b><span>Guitar Pro, MusicXML, MIDI, text tab, MP3 or WAV</span>
+          <b>Drop a song here, or click to choose</b><span>An MP3, WAV, M4A or other sound file. The app works out the chords.</span><span>Got the tab already? Guitar Pro, MusicXML, MIDI and text tab work too.</span>
         </label>
         <p className="small">Songs you add stay on your computer. They’re never uploaded.</p>
         {midi && <div className="row end"><label className="field">Which part should become your guitar?<select id="midi-part" value={part} onChange={(e) => setPart(+e.target.value)}>{midi.parts.map((x) => <option key={x.index} value={x.index}>{x.name || `Part ${x.index + 1}`} ({x.notes} notes)</option>)}</select></label><button className="btn" onClick={() => attempt(() => save(songFromMidi(midi.data, part, title || 'MIDI song')))}>Make the tab</button></div>}
-      </>}
+      </>)}
 
       {tab === 'paste' && <>
         <label className="field">Six-line tab, or lyrics with chords above them<textarea id="add-text" rows={11} spellCheck={false} value={text} onChange={(e) => { setText(e.target.value); setErr(''); }} placeholder={'e|-----------0-----|\nB|---------1---1---|\nG|-------0-------0-|\nD|-----2-----------|\nA|---3-------------|\nE|-----------------|'} /></label>
@@ -113,8 +124,7 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
       {tab === 'record' && (work
         ? <div className="work" role="status"><p>{work.label}</p><div className="bar"><i style={{ width: `${work.progress * 100}%` }} /></div><p className="small">This runs on your own computer, using its graphics chip if it can.</p></div>
         : <>
-          {!clip && <div className="recorder"><button className={`rec${rec ? ' on' : ''}`} onClick={() => (rec ? rec.stop() : record())}><Icon n={rec ? 'pause' : 'mic'} size={36} /></button><p>{rec ? `Recording, ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. Press to stop.` : 'Record yourself, or hold your phone up to the mic while a song plays.'}</p>
-            <label className="link">or choose an audio file<input type="file" accept="audio/*" className="sr" onChange={(e) => { const f = e.target.files?.[0]; if (f) void take(f); }} /></label></div>}
+          {!clip && <div className="recorder"><button className={`rec${rec ? ' on' : ''}`} onClick={() => (rec ? rec.stop() : record())}><Icon n={rec ? 'pause' : 'mic'} size={36} /></button><p>{rec ? `Recording, ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}. Press to stop.` : 'Record yourself, or hold your phone up to the mic while a song plays.'}</p></div>}
           {clip && <><audio controls src={clip.url} /><div className="choose">
             <button onClick={() => listen('chords')}><b>Find the chords</b><span>Best for full songs with a band and singing</span></button>
             <button onClick={() => listen('notes')}><b>Write every note as tab</b><span>Best for one guitar on its own. Expect to fix a few notes by ear.</span></button></div>

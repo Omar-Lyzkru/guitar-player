@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Judge, type Group } from '../src/lib/judge';
 import { Mic } from '../src/lib/mic';
-import { analyseAudio, chordMatch, chromaFromDb, detectPitch, fftMag } from '../src/lib/pitch';
+import { analyseAudio } from '../src/lib/analyse';
+import { chordMatch, chromaFromDb, detectPitch, fftMag } from '../src/lib/pitch';
 import { renderPluck } from '../src/lib/audio';
 import { chordPitchClasses, chordShape, shapeNotes, TUNING } from '../src/lib/music';
 
@@ -54,8 +55,9 @@ describe('hearing', () => {
     });
     const f = await analyseAudio(out, sr);
     expect(Math.abs(f.bpm - bpm)).toBeLessThan(1.5);
-    expect(Math.abs(f.offset - 0.3)).toBeLessThan(0.04);
-    expect(f.chords.map((c) => c.name).filter((_, i) => i < 7)).toEqual(['G', 'D', 'Em', 'C', 'G', 'D', 'C']);
+    expect(f.meter).toBe(4);
+    expect(Math.abs(f.beats[0] - 0.3)).toBeLessThan(0.04);
+    expect(f.chords.slice(0, 32)).toEqual(prog.flatMap((c) => [c, c, c, c]));
   }, 30000);
 });
 

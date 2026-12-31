@@ -212,6 +212,17 @@ export class Player {
   }
   /** Switches between the easy, medium and full version. The place in the song stays. */
   setWay(way: Way, useCapo = this.useCapo) { this.way = way; this.useCapo = useCapo; return (this.queue = this.queue.then(() => this.rebuild())); }
+  /** The same song, written differently. */
+  change(song: Song) {
+    return (this.queue = this.queue.then(async () => {
+      const loops = song.tex!.split('|').length !== this.song.tex!.split('|').length;
+      if (loops) this.setLoop(null);
+      // Every note was just written down: show that part.
+      if (!!song.heard?.notes !== !!this.song.heard?.notes) { this.track = 0; this.written.clear(); }
+      this.song = song; this.offset = song.offset ?? 0;
+      await this.rebuild();
+    }));
+  }
   /** One rebuild at a time, however fast the buttons are pressed. */
   private queue: Promise<void> = Promise.resolve();
   /** The capo this part is written for, if any */

@@ -22,6 +22,8 @@ npm run build   # rebuilds dist/, which is what start.bat and start.sh serve
 | `src/lib/merge.ts`, `join.ts` | Putting two computers' progress together |
 | `src/lib/music.ts` | Choosing strings, frets and fingers |
 | `src/lib/transcribe.ts` | Recording to tab |
+| `src/lib/analyse.ts` | Beats, bars and chords in a whole song |
+| `src/lib/nomic.ts` | Whether there's a mic to use |
 | `src/lib/songs.ts` | The songbook. Add songs here |
 | `src/lib/path.ts` | The lesson path: chapters, steps, and what finishes them |
 | `src/lib/game.ts` | Levels, quests, who unlocks when |

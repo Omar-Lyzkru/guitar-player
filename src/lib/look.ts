@@ -146,6 +146,7 @@ export const SECTIONS = [
     { name: 'How songs start', items: [
       { k: 'speed', t: 'range', label: 'Starting speed', d: 100, min: 25, max: 125, step: 5, unit: '%', keep: true },
       { k: 'wait', t: 'toggle', label: 'Wait for me', d: false, keep: true }, { k: 'metro', t: 'toggle', label: 'Metronome', d: false, keep: true }, { k: 'count', t: 'toggle', label: 'Count in', d: true, keep: true },
+      { k: 'nomic', t: 'toggle', label: 'I play without a mic', note: 'Hides the mic buttons, and you rate yourself instead. Turns on by itself when this computer has no mic.', d: false, keep: true, local: true },
       { k: 'mic', t: 'toggle', label: 'Turn on the mic', d: false, keep: true, local: true },
       { k: 'rec', t: 'toggle', label: 'Record each time I play', note: 'Turns the mic on too. Recordings stay on this computer.', d: false, keep: true, local: true },
       { k: 'view', t: 'pick', label: 'Open on', d: 'highway', o: [['highway', 'Moving notes'], ['tab', 'Written tab']], keep: true },
@@ -177,7 +178,7 @@ export type Look = {
   stage: { scene: string; pic: string; color: string; dim: number; blur: number; light1: string; light2: string; light3: string; lights: number; sway: boolean; haze: number };
   notes: { shape: string; label: string; size: number; speed: number; tail: boolean; burst: string; s1: string; s2: string; s3: string; s4: string; s5: string; s6: string; flip: boolean; reverse: boolean; line: number; tilt: number; chords: boolean; neck: boolean; boxes: boolean; buddy: boolean; hud: boolean; lefty: boolean };
   sound: { tone: string; master: number; band: number; pluck: string; click: string; riff: string; ui: boolean; a4: number };
-  practice: { speed: number; wait: boolean; metro: boolean; count: boolean; mic: boolean; rec: boolean; view: string; strict: string; step: number; pass: number; capo: number; goal: number } & Record<`key_${string}`, string>;
+  practice: { speed: number; wait: boolean; metro: boolean; count: boolean; nomic: boolean; mic: boolean; rec: boolean; view: string; strict: string; step: number; pass: number; capo: number; goal: number } & Record<`key_${string}`, string>;
   home: { title: string; enter: string; open: string; order: string };
 };
 export type Sec = keyof Look;

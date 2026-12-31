@@ -5,6 +5,9 @@ export type ChordMark = { start: number; name: string };
 export type TexOptions = {
   title: string; artist?: string; bpm: number; beats?: number; unit?: number;
   tuningName?: string; chords?: ChordMark[]; program?: number;
+  /** Beats a minute in each bar, for a tab that follows a recording */
+  tempos?: number[];
+  track?: string;
 };
 
 const esc = (s: string) => s.replace(/\\/g, '').replace(/"/g, "'").replace(/\s+/g, ' ').trim();
@@ -20,8 +23,10 @@ type Seg = { from: number; to: number; notes: FretNote[] | null; first: boolean 
 export function header(o: TexOptions) {
   const u = o.unit ?? 4, b = o.beats ?? 4;
   return `\\title "${esc(o.title)}"\n${o.artist ? `\\artist "${esc(o.artist)}"\n` : ''}\\tempo ${Math.round(o.bpm * 100) / 100}\n` +
-    `\\track "Guitar" \\staff {tabs} \\instrument ${o.program ?? 25} \\ts (${b} ${u})\n`;
+    `\\track "${esc(o.track ?? 'Guitar')}" \\staff {tabs} \\instrument ${o.program ?? 25} \\ts (${b} ${u})\n`;
 }
+
+const joined = (bars: string[], o: TexOptions) => bars.map((b, i) => (o.tempos?.length ? `\\tempo ${Math.round((o.tempos[i] ?? o.tempos.at(-1)!) * 1000) / 1000} ${b}` : b)).join(' |\n');
 
 /** bpm is always quarter notes per minute; start and dur are in quarter notes. */
 export function notesToTex(notes: TabNote[], o: TexOptions): string {
@@ -98,7 +103,7 @@ export function notesToTex(notes: TabNote[], o: TexOptions): string {
       first = false;
     }
   }
-  return header(o) + bars.map((b) => b.join(' ')).join(' |\n');
+  return header(o) + joined(bars.map((b) => b.join(' ')), o);
 }
 
 /** Strumming part for a chord progression: one entry per bar. */
@@ -116,6 +121,20 @@ export function strumTex(chords: string[], o: TexOptions, pattern: 'down' | 'pop
     }).join(' ');
   });
   return header(o) + bars.join(' |\n');
+}
+
+/** One strum on every beat, from a chord for each beat. '' is a beat of silence. */
+export function beatsTex(chords: string[], o: TexOptions): string {
+  const n = o.beats ?? 4, bars: string[] = [];
+  let was = '';
+  for (let b = 0; b < chords.length; b += n) bars.push(Array.from({ length: n }, (_, k) => {
+    const name = chords[b + k] ?? '', shape = name && chordShape(name);
+    if (!shape) return 'r.4';
+    const mark = name !== was || k === 0;
+    was = name;
+    return `(${shapeNotes(shape).map((x) => `${x.fret}.${x.string}`).join(' ')}).4{sd${mark ? ` ch "${esc(name)}"` : ''}}`;
+  }).join(' '));
+  return header(o) + joined(bars, o);
 }
 
 /** Finger-picked chords. Pattern entries: 'b' = bass note of the chord, 1-6 = string number. */

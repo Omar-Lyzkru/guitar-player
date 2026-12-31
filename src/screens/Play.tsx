@@ -6,7 +6,11 @@ import { Neck, type NeckDot } from '../components/Neck.tsx';
 import { Burst, ChordBox, Icon, Modal, Stars, toast } from '../components/bits.tsx';
 import { sfx } from '../lib/audio.ts';
 import { nextWay, WAYS, type Way } from '../lib/easy.ts';
-import { bump, correctRun, finishSong, starsFor, type Reward } from '../lib/game.ts';
+import { FixTab } from '../components/FixTab.tsx';
+import { saveSong } from '../lib/library.ts';
+import { MicError } from '../components/MicError.tsx';
+import { micless, useNoMic } from '../lib/nomic.ts';
+import { bump, correctRun, finishSong, rateRun, starsFor, type Reward } from '../lib/game.ts';
 import { barScores, Judge, worstBars } from '../lib/judge.ts';
 import { passStep, shortOf, type Passed, type Step } from '../lib/path.ts';
 import { Prize, wonTitle } from './Lessons.tsx';
@@ -20,7 +24,7 @@ import { getProgress, setProgress, setSettings, toggleFav, useProgress } from '.
 import { allTakes, saveClip, saveTake, type Take } from '../lib/takes.ts';
 import { Listen } from '../components/Listen.tsx';
 
-type Result = { reward: Reward; acc: number | null; combo: number; timing: number | null; weak: [number, number] | null; faults: Fault[]; waited: boolean; /** Why a lesson isn’t finished yet */ short: string | null; passed: Passed | null | undefined; way: Way; speed: number; take?: Take | null };
+type Result = { /** Stars you gave yourself */ rated?: number; reward: Reward; acc: number | null; combo: number; timing: number | null; weak: [number, number] | null; faults: Fault[]; waited: boolean; /** Why a lesson isn’t finished yet */ short: string | null; passed: Passed | null | undefined; way: Way; speed: number; take?: Take | null };
 /** A note marked wrong, with the sound of it in case that's a mistake */
 type Doubt = { said: string; heard: number | null; due: number; clip: ReturnType<typeof mic.clip> };
 type View = 'highway' | 'tab' | 'words';
@@ -54,7 +58,7 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
   const doubts = useRef(new Map<number, Doubt>()), [lastDoubt, setLastDoubt] = useState<number | null>(null);
   const live = useRef({ recOn, micOn, climb, seconds: 0, hits: 0, bars: new Set<number>(), loopFrom: [0, 0] });
   live.current.micOn = micOn; live.current.climb = climb; live.current.recOn = recOn;
-  const fav = p.favs.includes(song.id);
+  const fav = p.favs.includes(song.id), nomic = useNoMic(), [fixing, setFixing] = useState<number | null>(null);
 
   // ------------------------------------------------------------- load
   useEffect(() => {
@@ -82,7 +86,7 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
         player.seek(player.bars[player.loop![0]].start);
       }
       setState('ready');
-      if (first.practice.mic || first.practice.rec || listen) void toggleMic();
+      if (!micless() && (first.practice.mic || first.practice.rec || listen)) void toggleMic();
     }).catch((e) => { if (!gone) setState((e as Error).message); });
     return () => { gone = true; settle(); void endTake(null); player.destroy(); mic.stop(); };
   }, [player]);
@@ -184,6 +188,13 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
     await player.setWay(way, capo);
     restartScore();
     if (from !== undefined) player.seek(from);
+  };
+
+  /** The tab of a recording was put right. */
+  const rewrite = async (s: Song) => {
+    await saveSong(s).catch(() => toast('This browser couldn’t save the change. It works until you close the tab.'));
+    await player.change(s);
+    restartScore(); setFixing(null); toast('Tab changed.', 'check');
   };
 
   // ------------------------------------------------------------- end of song, end of loop
@@ -403,28 +414,31 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
             {player.loop && !player.waiting && <button className="tog" aria-pressed={climb} onClick={() => { setClimb(!climb); if (!climb && player.speed >= 1) player.setSpeed(0.6); }} title={`Each clean pass gets ${pr.step}% faster`}>Speed up</button>}
             <button className="tog" aria-pressed={player.metronome} onClick={() => player.setMetronome(!player.metronome)} title="Metronome (M)"><Icon n="metro" />Click</button>
             <button className="tog" aria-pressed={player.countIn} onClick={() => player.setCountIn(!player.countIn)}>Count in</button>
-            <button className={`tog tape${taping ? ' live' : ''}`} aria-pressed={recOn} onClick={toggleRec} title="Records what the mic hears, from pressing play until you stop"><Icon n="record" />{taping ? 'Recording' : 'Record'}</button>
+            {!nomic && <button className={`tog tape${taping ? ' live' : ''}`} aria-pressed={recOn} onClick={toggleRec} title="Records what the mic hears, from pressing play until you stop"><Icon n="record" />{taping ? 'Recording' : 'Record'}</button>}
             {player.hasAudio && <button className="tog" aria-pressed={player.useAudio} onClick={() => player.setUseAudio(!player.useAudio)}>Original sound</button>}
           </div>
           <div className="side">
             {player.tracks.length > 1 && <label className="field-inline">Part<select value={player.track} onChange={(e) => { void player.setTrack(+e.target.value).then(restartScore); }}>{player.tracks.map((t) => <option key={t.index} value={t.index}>{t.name}</option>)}</select></label>}
             <label className="field-inline" htmlFor="guide"><Icon n="volume" /><span className="sr">Guide volume</span><input id="guide" type="range" min="0" max="100" value={Math.round(player.guide * 100)} onChange={(e) => player.setGuide(+e.target.value / 100)} style={{ '--v': `${player.guide * 100}%` } as React.CSSProperties} /></label>
-            <button className={`mic-btn${micOn ? ' on' : ''}`} aria-pressed={micOn} onClick={toggleMic}><Icon n="mic" />{micOn ? 'Listening' : 'Turn on mic'}<i className="meter"><i ref={level} /></i></button>
+            {!nomic && <button className={`mic-btn${micOn ? ' on' : ''}`} aria-pressed={micOn} onClick={toggleMic}><Icon n="mic" />{micOn ? 'Listening' : 'Turn on mic'}<i className="meter"><i ref={level} /></i></button>}
           </div>
         </div>
-        {micMsg && <p className="err" role="alert">{micMsg}</p>}
+        {micMsg && !nomic && <MicError text={micMsg} off={() => { setMicMsg(''); setRecOn(false); }} />}
         {micOn && player.guide > 0 && !p.settings.headphones && <p className="hint">Playing through speakers? Turn the guide volume down, or the mic will score the app instead of you.</p>}
         {micOn && !(player.guide > 0) && player.tracks.length > 1 && look.sound.band > 0 && !p.settings.headphones && <p className="hint">The rest of the band is on your speakers. Wear headphones so the mic hears only you.</p>}
         {canEase && player.way < 3 && player.eased?.tip && <p className="hint capo">{player.useCapo ? <>Put a capo on fret {player.eased.tip.fret}. The chords are named by the shape you hold.</> : <>Got a capo? On fret {player.eased.tip.fret} the chords become {listed(player.eased.tip.names)}.</>} <button className="link" onClick={() => void setWay(player.way, !player.useCapo)}>{player.useCapo ? 'Play without it' : 'Use a capo'}</button></p>}
         {lastDoubt !== null && !running && doubts.current.has(lastDoubt) && <p className="hint">Marked wrong: “{doubts.current.get(lastDoubt)!.said || 'Missed.'}” <button className="link" onClick={thatWasRight}>That was right</button></p>}
+        {song.heard && <p className="hint">The app worked this out by listening, so some of it may be wrong. <button className="link" onClick={() => { player.pause(); setFixing(barAt()); }}>Fix this tab</button></p>}
         {song.tip && !micMsg && !micOn && <p className="hint">{song.tip}</p>}
       </footer>
 
+      {fixing !== null && song.heard && <FixTab song={song} bar={fixing} done={rewrite} close={() => setFixing(null)} />}
       {result && <Results song={song} r={result} go={go} next={part ? () => go(`daily/${daily! + 1}`) : undefined} close={() => setResult(null)} exit={onExit}
         again={() => { setResult(null); if (result.short && lesson?.kind === 'play') { if (player.waiting) player.setWaiting(false); player.setSpeed(Math.max(player.speed, lesson.speed / 100)); } restartScore(); player.seek(0); player.play(); }}
         fix={(w) => { setResult(null); restartScore(); player.setLoop(w); player.setSpeed(0.6); setClimb(true); player.seek(player.bars[w[0]].start); }}
         ease={canEase ? (w) => { setResult(null); void setWay(w, player.useCapo, 0); } : undefined}
         doubted={(f) => f.at.some((i) => doubts.current.has(i))}
+        rate={(n) => { const got = rateRun(song.id, n, result.speed, result.way < 3); setResult((r) => r && { ...r, rated: n, reward: { ...r.reward, stars: n, picks: r.reward.picks + got.picks, figures: [...r.reward.figures, ...got.figures] } }); if (n === 3) sfx.coin(); }}
         forgive={(f) => {
           const kept = wasRight(f.at), j = judge.current!, s = barScores(player.groups, j.verdict, player.bars.length);
           correctRun(song.id, j.accuracy, result.speed, result.way < 3);
@@ -439,9 +453,10 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
 
 const listed = (x: string[]) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} and ${x.at(-1)}` : x[0]);
 
-function Results({ song, r, go, next, again, fix, exit, close, figures, ease, doubted, forgive }: { /** Switch to an easier or harder version */ ease?: (w: Way) => void; /** Is there sound to back up "that was right"? */ doubted: (f: Fault) => boolean; forgive: (f: Fault) => void;  song: Song; r: Result; go: (to: string) => void; /** The ten-minute practice goes on */ next?: () => void; again: () => void; fix: (w: [number, number]) => void; exit: () => void; close: () => void; figures: (ids: string[]) => void }) {
+function Results({ song, r, go, next, again, fix, exit, close, figures, ease, doubted, rate, forgive }: { /** Without a mic you give the stars yourself */ rate: (n: number) => void; /** Switch to an easier or harder version */ ease?: (w: Way) => void; /** Is there sound to back up "that was right"? */ doubted: (f: Fault) => boolean; forgive: (f: Fault) => void;  song: Song; r: Result; go: (to: string) => void; /** The ten-minute practice goes on */ next?: () => void; again: () => void; fix: (w: [number, number]) => void; exit: () => void; close: () => void; figures: (ids: string[]) => void }) {
   const done = (f: () => void) => () => { f(); if (r.reward.figures.length) figures(r.reward.figures); };
-  const to = ease ? nextWay(r.way, r.acc, r.speed) : r.way, up = to > r.way && !r.passed;
+  // Your own stars count as much as the app's: three is ready for more, one is too hard.
+  const to = ease ? nextWay(r.way, r.acc ?? [null, 0.4, 0.8, 1][r.rated ?? 0], r.speed) : r.way, up = to > r.way && !r.passed;
   const older = r.take && allTakes().find((t) => t.song === song.id && t.id !== r.take!.id);
   const ms = r.timing === null ? null : Math.round(r.timing * 1000);
   return (
@@ -453,9 +468,10 @@ function Results({ song, r, go, next, again, fix, exit, close, figures, ease, do
             {ms !== null && <div><dt>Timing</dt><dd>{Math.abs(ms) < 25 ? 'On the beat' : `${Math.abs(ms)} ms ${ms < 0 ? 'early' : 'late'}`}</dd></div>}</dl></>}
         {r.faults.length > 0 && <div className="faults"><h3>What to fix</h3><ul>{r.faults.map((f) => <li key={f.text}><b>{f.text}</b><span>{f.count > 1 ? `${f.count} times. ` : ''}{barList(f.bars)}{doubted(f) && <button className="link" onClick={() => forgive(f)}>That was right</button>}</span></li>)}</ul></div>}
         {r.take && <div className="heard"><h3>Hear yourself back</h3><Listen now={r.take} then={older || undefined} /></div>}
+        {r.acc === null && !r.waited && (r.rated ? <Stars n={r.rated} size={54} /> : <div className="rate"><h3>How did it go?</h3><div className="choose three">{([[1, 'Rough', 'Lots of stops'], [2, 'Getting there', 'A few slips'], [3, 'Got it', 'Start to finish']] as const).map(([n, name, what]) => <button key={n} onClick={() => rate(n)}><Stars n={n} size={24} /><b>{name}</b><span>{what}</span></button>)}</div></div>)}
         {up && <p><b>{r.way === 1 ? 'Easy is easy now. Ready for the medium version?' : 'Ready for the full song?'}</b></p>}
         {r.passed && <Prize won={r.passed} />}
-        {r.short ? <p><b>{r.short}</b></p> : r.acc === null && <p>{r.waited ? 'Every note found. Now try it without waiting.' : r.way < 3 ? `Turn on the mic next time, and the app will say when you’re ready for the ${r.way === 1 ? 'medium' : 'full'} version.` : r.passed?.first ? 'Turn on the mic next time to get stars for it.' : `Turn on the mic next time and the app will score ${song.title} for you.`}</p>}
+        {r.short ? <p><b>{r.short}</b></p> : r.waited && <p>Every note found. Now try it without waiting.</p>}
         <ul className="loot">
           <li><Icon n="pick" />{r.reward.picks + (r.passed?.picks ?? 0)} picks</li><li>{r.reward.xp} XP</li>
           {r.reward.record && <li>New best</li>}{r.reward.levelUp && <li>Level {r.reward.levelUp}</li>}

@@ -9,7 +9,9 @@ import { mic } from '../lib/mic.ts';
 import { chordPitchClasses, chordShape, midiToHz, NAMES, noteName, shapeNotes, STRING_COLORS, TUNING, type FretNote } from '../lib/music.ts';
 import { chordMatch } from '../lib/pitch.ts';
 import { DRILLS, type Song } from '../lib/songs.ts';
+import { useNoMic } from '../lib/nomic.ts';
 import { useProgress } from '../lib/store.ts';
+import { MicError } from '../components/MicError.tsx';
 import { useMic } from '../components/useMic.ts';
 import { DailyCard } from './Daily.tsx';
 import { EarTrainer } from './Ear.tsx';
@@ -44,7 +46,29 @@ export function Training({ play, tool, move, setTool, go, onFigures }: { play: (
   );
 }
 
-export function Tuner({ onDone }: { onDone?: () => void }) {
+const NTH = ['1st (thinnest)', '2nd', '3rd', '4th', '5th', '6th (thickest)'];
+/** Tuning without a mic: the app plays a string, you turn the peg until yours sounds the same. */
+function ByEar({ onDone }: { onDone?: () => void }) {
+  const [s, setS] = useState(5), [on, setOn] = useState(false), [ok, setOk] = useState<boolean[]>(Array(6).fill(false)), done = ok.every(Boolean);
+  useEffect(() => { if (!on) return; const hit = () => pluck(TUNING[s]); hit(); const t = setInterval(hit, 2600); return () => clearInterval(t); }, [on, s]);
+  useEffect(() => { if (done) { setOn(false); sfx.win(); onDone?.(); } }, [done]);
+  const same = () => { const now = ok.map((x, i) => x || i === s); setOk(now); const next = [5, 4, 3, 2, 1, 0].find((i) => !now[i]); if (next !== undefined) setS(next); };
+  return (
+    <section className="tuner by-ear">
+      <h1>Tuner</h1>
+      <div className="dial"><strong>{noteName(TUNING[s])}</strong><p role="status">{done ? 'All six match. You’re in tune.' : `The ${NTH[s]} string`}</p></div>
+      <div className="pegs">{[5, 4, 3, 2, 1, 0].map((i) => <button key={i} className={`${s === i ? 'on' : ''}${ok[i] ? ' ok' : ''}`} style={{ borderColor: STRING_COLORS[i] }} onClick={() => { setS(i); setOn(true); }} aria-pressed={s === i} aria-label={`String ${i + 1}, ${noteName(TUNING[i])}`}>{noteName(TUNING[i])}</button>)}</div>
+      <div className="row middle">{on ? <><button className="btn big" onClick={same}>Mine sounds the same</button><button className="btn ghost" onClick={() => setOn(false)}>Stop the sound</button></> : <button className="btn big" onClick={() => { if (done) setOk(Array(6).fill(false)); setOn(true); }}><Icon n="volume" />{done ? 'Go again' : 'Play the string'}</button>}</div>
+      <p className="center">Pluck your string along with it. If yours sounds lower, tighten the peg. If it sounds higher, loosen it. When the two match, the wobble between them disappears.</p>
+    </section>
+  );
+}
+
+export function Tuner(props: { onDone?: () => void }) {
+  const none = useNoMic(), [ear, setEar] = useState(false);
+  return none || ear ? <ByEar {...props} /> : <MicTuner {...props} byEar={() => setEar(true)} />;
+}
+function MicTuner({ onDone, byEar }: { onDone?: () => void; byEar: () => void }) {
   const m = useMic(true);
   const [pinned, setPinned] = useState<number | null>(null);
   const [r, setR] = useState<{ s: number; cents: number; hz: number; age: number } | null>(null);
@@ -83,8 +107,8 @@ export function Tuner({ onDone }: { onDone?: () => void }) {
         <p role="status">{!m.on ? 'Mic is off' : !r ? 'Play one string' : good ? 'In tune' : r.cents < 0 ? (r.cents < -90 ? 'Much too low. Tighten it.' : 'Too low. Tighten a little.') : r.cents > 90 ? 'Much too high. Loosen it.' : 'Too high. Loosen a little.'}</p>
       </div>
       <div className="pegs">{[5, 4, 3, 2, 1, 0].map((i) => <button key={i} className={`${(pinned ?? r?.s) === i ? 'on' : ''}${ok[i] ? ' ok' : ''}`} style={{ borderColor: STRING_COLORS[i] }} onClick={() => { pluck(TUNING[i]); setPinned(pinned === i ? null : i); }} aria-pressed={pinned === i} aria-label={`String ${i + 1}, ${noteName(TUNING[i])}: hear it and lock the tuner to it`}>{noteName(TUNING[i])}</button>)}</div>
-      <p className="center">Press a string to hear it and lock the tuner to it.</p>
-      {m.err && <p className="err" role="alert">{m.err} <button className="btn small" onClick={m.start}>Try again</button></p>}
+      <p className="center">Press a string to hear it and lock the tuner to it. No mic? <button className="link" onClick={byEar}>Tune by ear</button></p>
+      {m.err && <MicError text={m.err} again={m.start} />}
     </section>
   );
 }
@@ -138,7 +162,7 @@ export function ChordGym({ onFigures, first = 0, need, onDone }: { onFigures: (i
   return (
     <section className="gym">
       <h1>Chord changes</h1>
-      <p>Strum the chord you see. Once it rings clean, the next one appears. You have one minute.</p>
+      <p>Strum the chord you see. {m.none ? 'When it rings clean, press Space and the next one appears.' : 'Once it rings clean, the next one appears.'} You have one minute.</p>
       {!need && <div className="chips">{SETS.map(([n, cs], i) => <button key={n} aria-pressed={set === i} disabled={!!run} onClick={() => setSet(i)}>{n}: {cs.join(' ')}</button>)}</div>}
       <div className="gym-floor">
         <div className="gym-now"><ChordBox name={cur} big />{run && m.on && <div className="bar"><i style={{ width: `${Math.min(100, (fit / 0.52) * 100)}%` }} /></div>}</div>
@@ -149,10 +173,10 @@ export function ChordGym({ onFigures, first = 0, need, onDone }: { onFigures: (i
         {run ? <button className="btn ghost" onClick={() => { setRun(null); setLeft(60); }}>Stop</button> : <button className="btn big" onClick={go}>{last === null ? 'Start the minute' : 'Go again'}</button>}
         {!run && names.map((c) => <button key={c} className="btn ghost" onClick={() => hear(c)}><Icon n="volume" />{c}</button>)}
         {run && !m.on && <button className="btn big" onClick={step}>Got it <kbd>Space</kbd></button>}
-        {!m.on && <button className="btn dark" onClick={m.start}><Icon n="mic" />Turn on mic</button>}
+        {!m.on && !m.none && <button className="btn dark" onClick={m.start}><Icon n="mic" />Turn on mic</button>}
       </div>
       {last !== null && <p role="status">{last} changes in a minute. {need && last < need ? `${need} finishes the lesson, so ${need - last} more.` : last >= 40 ? 'That’s performance speed.' : last >= 20 ? 'That’s enough for most slow songs.' : 'Aim for 20 next. Slow and clean gets there faster than rushing.'}</p>}
-      {m.err && <p className="err" role="alert">{m.err}</p>}
+      {m.err && !m.none && <MicError text={m.err} />}
     </section>
   );
 }
@@ -199,10 +223,10 @@ export function NoteFinder({ onFigures, need, onDone }: { onFigures: (ids: strin
       <div className="neck-dark"><Neck dots={mark} from={0} to={Math.max(7, max)} lefty={p.look.notes.lefty} onPick={pick} /></div>
       <div className="row"><p className="run">{need ? <><b>{Math.min(found, need)}</b> of {need} found</> : <><b>{run}</b> in a row</>}</p>
         <div className="chips">{[5, 9, 12].map((n) => <button key={n} aria-pressed={max === n} onClick={() => setMax(n)}>Frets 0–{n}</button>)}</div>
-        {!m.on ? <button className="btn dark" onClick={m.start}><Icon n="mic" />Answer with your guitar</button> : <button className="btn ghost" onClick={m.stop}>Listening. Turn off</button>}
+        {m.none ? null : !m.on ? <button className="btn dark" onClick={m.start}><Icon n="mic" />Answer with your guitar</button> : <button className="btn ghost" onClick={m.stop}>Listening. Turn off</button>}
         <button className="btn ghost" onClick={() => { pluck(TUNING[goal.string - 1] + goal.fret); setMark([{ ...goal, state: 'next', label: name }]); setRun(0); }}>Show me</button></div>
       <p className="small">The notes go {NAMES.filter((n) => !n.includes('#')).join(' ')}. Each is two frets up from the last, except E to F and B to C, which are one.</p>
-      {m.err && <p className="err" role="alert">{m.err}</p>}
+      {m.err && !m.none && <MicError text={m.err} />}
     </section>
   );
 }

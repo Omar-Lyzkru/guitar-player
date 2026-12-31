@@ -1,4 +1,5 @@
 /** Levels, daily rewards, quests, and how each figure is earned. */
+import { micless } from './nomic.ts';
 import { getProgress, setProgress, today, yesterday, type Progress } from './store.ts';
 import { SONGBOOK } from './songs.ts';
 
@@ -35,10 +36,10 @@ export const QUESTS: Quest[] = [
 export const QUEST_PICKS = 15;
 
 /** Three quests a day, the same three all day. */
-export function todaysQuests(p: Progress) {
+export function todaysQuests(p: Progress, nomic = micless()) {
   const d = today();
   const seed = [...d].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const pool = [...QUESTS], out: Quest[] = [];
+  const pool = QUESTS.filter((q) => !nomic || q.id !== 'hits'), out: Quest[] = [];
   for (let i = 0; i < 3; i++) out.push(pool.splice((seed >>> (i * 5)) % pool.length, 1)[0]);
   const fresh = p.quests.date !== d;
   return out.map((q) => ({
@@ -145,6 +146,13 @@ export function finishSong(r: PlayResult): Reward {
   const got = bump({ songs: 1, combo: r.combo });
   const after = levelOf(p.xp + xp).level;
   return { xp, picks, stars, record, levelUp: after > before ? after : null, ...got };
+}
+
+/** Played without a mic: you say how it went. Never takes stars away, and never makes up a percentage. */
+export function rateRun(songId: string, stars: number, speed: number, easy: boolean): { picks: number; figures: string[] } {
+  const p = getProgress(), old = p.best[songId], picks = stars * (easy ? 3 : 5);
+  setProgress({ picks: p.picks + picks, best: easy ? p.best : { ...p.best, [songId]: { acc: old?.acc ?? 0, speed: old?.speed ?? speed, stars: Math.max(stars, old?.stars ?? 0) } } });
+  return { picks, figures: checkUnlocks() };
 }
 
 /** The app had marked some notes wrong that were right: put the better score where the last one went. */

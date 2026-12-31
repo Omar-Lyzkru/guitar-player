@@ -6,6 +6,7 @@ import { COVERS } from '../lib/covers.ts';
 import { editSong, removeSong, savePic, saveSong, useSongs } from '../lib/library.ts';
 import { fetchTune, searchTracks, searchTunes, tabSites, type Track, type Tune } from '../lib/online.ts';
 import type { Song } from '../lib/songs.ts';
+import { useNoMic } from '../lib/nomic.ts';
 import { mark, setProgress, toggleFav, useProgress } from '../lib/store.ts';
 import type { AddStart } from './AddSong.tsx';
 
@@ -34,7 +35,7 @@ function Row({ song, play }: { song: Song; play: (s: Song) => void }) {
         <span className="song-name"><b>{song.title}</b><span>{song.artist}</span></span>
         <span className="song-style">{song.source === 'songbook' ? song.style : 'Yours'}</span>
         <Level n={song.level} />
-        <span className="song-best">{b ? <><Stars n={b.stars} size={16} /> {Math.round(b.acc * 100)}%</> : n ? `Played ${n}×` : ''}</span>
+        <span className="song-best">{b ? <><Stars n={b.stars} size={16} /> {b.acc > 0 && `${Math.round(b.acc * 100)}%`}</> : n ? `Played ${n}×` : ''}</span>
       </button>
       {song.source !== 'songbook' && (sure
         ? <button className="btn small" onClick={() => { void removeSong(song.id); setProgress((q) => ({ favs: q.favs.filter((x) => x !== song.id), ...mark(`song:${song.id}`, false) })); }} onBlur={() => setSure(false)}>Delete it?</button>
@@ -114,13 +115,14 @@ export function Songs({ play, add }: { play: (s: Song) => void; add: (a?: AddSta
       </section>}
 
       <ul className="songs">{list.map((s) => <Row key={s.id} song={s} play={play} />)}</ul>
-      {!list.length && <div className="empty"><h2>{q ? `“${q}” isn’t in your songbook yet` : 'No songs at that level'}</h2><p>{q ? 'Search online for it, or add the tab, a chord sheet, or a recording.' : 'Try another level.'}</p></div>}
+      {!list.length && <div className="empty"><h2>{q ? `“${q}” isn’t in your songbook yet` : 'No songs at that level'}</h2><p>{q ? 'Search online for it, or drop in the song file and the app works out the chords.' : 'Try another level.'}</p></div>}
       {open && <FindTab t={open} close={() => setOpen(null)} add={(a) => { setOpen(null); add(a); }} />}
     </main>
   );
 }
 
 function FindTab({ t, close, add }: { t: Track; close: () => void; add: (a: AddStart) => void }) {
+  const nomic = useNoMic();
   const meta = { title: t.title, artist: t.artist, art: t.art };
   return (
     <Modal title={t.title} onClose={close}>
@@ -128,7 +130,9 @@ function FindTab({ t, close, add }: { t: Track; close: () => void; add: (a: AddS
       <h3>1. Open a tab site</h3>
       <ul className="plain">{tabSites(t.title, t.artist).map((s) => <li key={s.name}><a href={s.url} target="_blank" rel="noreferrer"><b>{s.name}</b><span>{s.note}</span><Icon n="out" /></a></li>)}</ul>
       <h3>2. Bring it back here</h3>
-      <div className="row"><button className="btn" onClick={() => add({ ...meta, tab: 'paste' })}>Paste the tab or chords</button><button className="btn ghost" onClick={() => add({ ...meta, tab: 'file' })}>Use a file</button><button className="btn ghost" onClick={() => add({ ...meta, tab: 'record' })}>Record it</button></div>
+      <div className="row"><button className="btn" onClick={() => add({ ...meta, tab: 'paste' })}>Paste the tab or chords</button><button className="btn ghost" onClick={() => add({ ...meta, tab: 'file' })}>Use a file</button>{!nomic && <button className="btn ghost" onClick={() => add({ ...meta, tab: 'record' })}>Record it</button>}</div>
+      <h3>No tab anywhere?</h3>
+      <p>If you have the song as a sound file, like an MP3, choose “Use a file”. The app listens to it and writes the chords.</p>
     </Modal>
   );
 }

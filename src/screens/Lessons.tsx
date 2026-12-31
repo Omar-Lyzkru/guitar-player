@@ -8,6 +8,7 @@ import { pluck, sfx, strum } from '../lib/audio.ts';
 import { markPractised } from '../lib/game.ts';
 import { chordShape, shapeNotes, TUNING } from '../lib/music.ts';
 import { chapterDone, chapterOf, CHAPTERS, isAhead, isDone, nextStep, passStep, skipTo, STEPS, type Card, type Chapter, type Passed, type Step } from '../lib/path.ts';
+import { useNoMic } from '../lib/nomic.ts';
 import { useProgress } from '../lib/store.ts';
 import { EarTrainer } from './Ear.tsx';
 import { Strum } from './Strum.tsx';
@@ -97,7 +98,7 @@ export function LessonCard({ go }: { go: (to: string) => void }) {
 const hearChord = (c: string) => strum(shapeNotes(chordShape(c)!).map((n) => TUNING[n.string - 1] + n.fret));
 
 export function Lesson({ step: s, go, onFigures }: { step: Step; go: (to: string) => void; onFigures: (ids: string[]) => void }) {
-  const p = useProgress(), c = chapterOf(s.id), ahead = isAhead(p, s.id);
+  const nomic = useNoMic(), p = useProgress(), c = chapterOf(s.id), ahead = isAhead(p, s.id);
   const [i, setI] = useState(0), [asked, setAsked] = useState(0), [miss, setMiss] = useState<string>(''), [tool, setTool] = useState(false), [won, setWon] = useState<Passed | null>(null);
   const card: Card = s.cards[i], end = i === s.cards.length - 1, waiting = !!card.ask && asked < card.ask.length;
   const finish = () => { if (won) return; markPractised(); sfx.win(); setWon(passStep(s.id)); };
@@ -116,7 +117,7 @@ export function Lesson({ step: s, go, onFigures }: { step: Step; go: (to: string
   if (tool) return (
     <main className="page tool">
       <button className="link back" onClick={() => setTool(false)}><Icon n="back" />{s.title}</button>
-      <p className="goal"><Icon n="star" />{s.goal}{s.kind === 'tune' && <button className="link" onClick={finish}>I tuned it another way</button>}{s.kind === 'strum' && <button className="link" onClick={finish}>I did it without the mic</button>}</p>
+      <p className="goal"><Icon n="star" />{s.goal}{s.kind === 'tune' && <button className="link" onClick={finish}>I tuned it another way</button>}{s.kind === 'strum' && !nomic && <button className="link" onClick={finish}>I did it without the mic</button>}</p>
       {s.kind === 'tune' && <Tuner onDone={finish} />}
       {s.kind === 'changes' && <ChordGym onFigures={onFigures} first={s.set} need={s.need} onDone={finish} />}
       {s.kind === 'move' && <Moves id={s.move} need onDone={finish} onFigures={onFigures} />}

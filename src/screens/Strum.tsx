@@ -1,6 +1,7 @@
 /** Strumming trainer: a pattern, a light that moves along it, and whether you rush or drag. */
 import { useEffect, useRef, useState } from 'react';
 import { ChordBox, Icon, toast } from '../components/bits.tsx';
+import { MicError } from '../components/MicError.tsx';
 import { useMic } from '../components/useMic.ts';
 import { audio, click, pluck } from '../lib/audio.ts';
 import { log } from '../lib/coach.ts';
@@ -23,16 +24,18 @@ function StrumTrainer({ id, pick, need, onDone, onFigures }: Props & { id: strin
   const m = useMic(), p = patternOf(id), phones = useProgress().settings.headphones;
   const best = useProgress().log.reduce((n, e) => (e.k === 'strum' && e.id === id ? Math.max(n, e.bpm) : n), 0);
   const [bpm, setBpm] = useState(need ?? Math.max(60, Math.min(best, 100))), [chord, setChord] = useState('Em'), [climb, setClimb] = useState(true);
-  const [on, setOn] = useState<'' | 'hear' | 'play'>(''), [slot, setSlot] = useState(-1), [last, setLast] = useState<{ r: Round; say: string; clean: boolean; n: number } | null>(null);
+  const [on, setOn] = useState<'' | 'hear' | 'play'>(''), [laps, setLaps] = useState(0), [slot, setSlot] = useState(-1), [last, setLast] = useState<{ r: Round; say: string; clean: boolean; n: number } | null>(null);
   const v = useRef({ bpm, chord, climb }); v.current = { bpm, chord, climb };
   const stop = useRef(() => {});
 
+  /** hear: with the app's guitar. Without a mic, you follow the click and judge it yourself. */
   const begin = async (hear: boolean) => {
     stop.current();
-    if (!hear && !mic.on && !(await m.start())) return;
+    const alone = m.none;
+    if (!hear && !alone && !mic.on && !(await m.start())) return;
     const c = audio(), sum = { heard: false, good: 0, tries: 0, bpm: 0, t: performance.now() }, per = p.hand.length;
     // The mic would score the app's own click, so it stays quiet unless you're on headphones.
-    const loud = hear || phones;
+    const loud = hear || alone || phones;
     const from = mic.frame.attacks;
     let going: Going, next = 0, rounds = 0;
     const launch = (tempo: number, lead: boolean) => {
@@ -43,8 +46,8 @@ function StrumTrainer({ id, pick, need, onDone, onFigures }: Props & { id: strin
       next = 0; rounds = 0;
     };
     launch(v.current.bpm, true);
-    setLast(null); setOn(hear ? 'hear' : 'play');
-    const off = hear ? () => {} : mic.onFrame((f) => { if (f.attacks > from) sum.heard = true; going.judge.feed(f, getProgress().settings.micLatency); });
+    setLast(null); setLaps(0); setOn(hear ? 'hear' : 'play');
+    const off = hear || alone ? () => {} : mic.onFrame((f) => { if (f.attacks > from) sum.heard = true; going.judge.feed(f, getProgress().settings.micLatency); });
     const timer = setInterval(() => {
       const j = going.judge, now = (performance.now() - going.p0) / 1000, at = Math.floor(now / j.slot);
       // Sound goes to the sound card a little early, so it lands on time however busy the page is.
@@ -55,8 +58,9 @@ function StrumTrainer({ id, pick, need, onDone, onFigures }: Props & { id: strin
         next++;
       }
       setSlot(at < 0 ? -1 : at % per);
+      if (alone && now > (rounds + 1) * ROUND * per * j.slot) setLaps(++rounds);
       // A round is judged once its last strum has had time to arrive.
-      if (!hear && now > (rounds + 1) * ROUND * per * j.slot + 0.12) {
+      if (!hear && !alone && now > (rounds + 1) * ROUND * per * j.slot + 0.12) {
         const r = j.round(rounds), clean = r.good >= r.all * CLEAN && r.extra <= 2;
         rounds++;
         const played = r.strokes.some((s) => s.off !== null);
@@ -70,7 +74,8 @@ function StrumTrainer({ id, pick, need, onDone, onFigures }: Props & { id: strin
     stop.current = () => {
       stop.current = () => {};
       clearInterval(timer); off(); setOn(''); setSlot(-1);
-      if (hear || !sum.heard) return;
+      if (alone ? !rounds : hear || !sum.heard) return;
+      if (alone) markPractised();
       // Stopping before the first verdict still counts the minutes.
       if (sum.tries) { log({ k: 'strum', id, good: sum.good, tries: sum.tries, bpm: sum.bpm }); markPractised(); }
       const got = bump({ seconds: Math.round((performance.now() - sum.t) / 1000) });
@@ -103,16 +108,17 @@ function StrumTrainer({ id, pick, need, onDone, onFigures }: Props & { id: strin
         })}</ol>
         <div className="strum-side"><ChordBox name={chord} /><label className="field-inline pick-one">Chord<select value={chord} onChange={(e) => setChord(e.target.value)}>{CHORDS.map((x) => <option key={x}>{x}</option>)}</select></label></div>
       </div>
-      <p className="strum-say" role="status" key={last?.n ?? 0}>{last ? <><b>{last.r.good} of {last.r.all} on time.</b> {last.say}</> : on === 'play' ? 'Listening. You get a verdict every four bars.' : on === 'hear' ? 'This is how it goes. Strum along.' : 'Any chord will do. Follow the light with your hand.'}</p>
+      <p className="strum-say" role="status" key={last?.n ?? 0}>{m.none ? (on ? (laps ? `${laps * ROUND} bars. Are your strums landing with the click?` : on === 'hear' ? 'This is how it goes. Strum along.' : 'Follow the light with your hand.') : 'Listen to it first, then strum along with the click.') : last ? <><b>{last.r.good} of {last.r.all} on time.</b> {last.say}</> : on === 'play' ? 'Listening. You get a verdict every four bars.' : on === 'hear' ? 'This is how it goes. Strum along.' : 'Any chord will do. Follow the light with your hand.'}</p>
       <div className="row">
         {on ? <button className="btn big" onClick={() => stop.current()}><Icon n="pause" />Stop</button> : <button className="btn big" onClick={() => void begin(false)}><Icon n="play" />Start</button>}
         {on !== 'play' && <button className="btn ghost" onClick={() => (on ? stop.current() : void begin(true))}><Icon n="volume" />{on ? 'Stop' : 'Hear it'}</button>}
-        <label className="field-inline tempo">Speed <output>{bpm}</output><input type="range" min="40" max="160" step="5" value={bpm} disabled={on === 'play'} onChange={(e) => { setBpm(+e.target.value); if (on) stop.current(); }} style={{ '--v': `${((bpm - 40) / 120) * 100}%` } as React.CSSProperties} aria-label="Beats a minute" /></label>
-        {!need && <label className="switcher" htmlFor="strum-climb"><span>Speed up when it’s clean</span><input id="strum-climb" type="checkbox" role="switch" checked={climb} onChange={(e) => setClimb(e.target.checked)} /></label>}
+        <label className="field-inline tempo">Speed <output>{bpm}</output><input type="range" min="40" max="160" step="5" value={bpm} disabled={on === 'play' && !m.none} onChange={(e) => { setBpm(+e.target.value); if (on) stop.current(); }} style={{ '--v': `${((bpm - 40) / 120) * 100}%` } as React.CSSProperties} aria-label="Beats a minute" /></label>
+        {m.none && laps > 0 && <button className="btn dark" onClick={() => { const far = bpm >= (need ?? 160); stop.current(); if (far) { setLaps(0); onDone?.(); } else { setBpm(Math.min(160, bpm + 5)); setLaps(0); } }}>{bpm >= (need ?? 160) ? 'I kept up' : 'I kept up. Go faster'}</button>}
+        {!need && !m.none && <label className="switcher" htmlFor="strum-climb"><span>Speed up when it’s clean</span><input id="strum-climb" type="checkbox" role="switch" checked={climb} onChange={(e) => setClimb(e.target.checked)} /></label>}
       </div>
       {pick && best >= FLUENT && nextUp && <p>Clean at {best} beats a minute. <button className="link" onClick={() => { stop.current(); pick(nextUp.id); }}>Try {nextUp.name}</button></p>}
-      <p className="small">The mic hears when you strum, not which way. Down or up is for you to watch.{phones ? '' : ' The click goes quiet after the count-in, so the mic hears only you.'}</p>
-      {m.err && <p className="err" role="alert">{m.err}</p>}
+      {!m.none && <p className="small">The mic hears when you strum, not which way. Down or up is for you to watch.{phones ? '' : ' The click goes quiet after the count-in, so the mic hears only you.'}</p>}
+      {m.err && !m.none && <MicError text={m.err} />}
     </section>
   );
 }

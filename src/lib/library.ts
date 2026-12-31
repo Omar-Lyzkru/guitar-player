@@ -120,6 +120,9 @@ export async function exportBackup(progress: Progress): Promise<Blob> {
   const songs = await Promise.all(mine.map(async (s) => ({ ...s, file: s.file && (await b64(s.file)), audio: s.audio && { type: s.audio.type, data: await b64(s.audio) } })));
   return new Blob([JSON.stringify({ app: 'guitar-player', progress: { ...progress, savedAt: Date.now() }, songs, pics })], { type: 'application/json' });
 }
+/** Can the timing of this song still be put right? */
+const heardOk = (h: Song['heard']) => !!h && (h.meter === 3 || h.meter === 4) && Array.isArray(h.beats) && h.beats.length > 1 && h.beats.every((b, i) => Number.isFinite(b) && (!i || b > h.beats[i - 1])) && Array.isArray(h.chords) && h.chords.length === h.beats.length && h.chords.every((c) => typeof c === 'string')
+  && Number.isFinite(h.cents) && (h.notes === undefined || (Array.isArray(h.notes) && h.notes.length > 0 && h.notes.every((n) => [n?.time, n?.dur, n?.midi].every(Number.isFinite))));
 type Backup = { progress: Progress; songs: any[]; pics: any[] };
 export async function readBackup(text: string): Promise<Backup> {
   let d: any;
@@ -139,7 +142,7 @@ export async function takeIn(d: Backup): Promise<Arrived> {
     // A recording is rebuilt from its bytes. Anything else in the file's place is left out, and so is a song that can't be read.
     const text = (x: unknown, d = '') => (typeof x === 'string' ? x : d), n = (x: unknown, d: number) => (Number.isFinite(x) ? (x as number) : d);
     let song: Song;
-    try { song = { ...s, kind: 'song', title: text(s.title, 'Untitled'), artist: text(s.artist), style: text(s.style, 'Imported'), bpm: Math.max(20, Math.min(400, n(s.bpm, 90))), level: Math.max(1, Math.min(5, Math.round(n(s.level, 3)))), file: typeof s.file === 'string' ? bytes(s.file).buffer : undefined, audio: s.audio?.data ? new Blob([bytes(s.audio.data)], { type: String(s.audio.type) }) : undefined }; } catch { continue; }
+    try { song = { ...s, kind: 'song', title: text(s.title, 'Untitled'), artist: text(s.artist), style: text(s.style, 'Imported'), bpm: Math.max(20, Math.min(400, n(s.bpm, 90))), level: Math.max(1, Math.min(5, Math.round(n(s.level, 3)))), file: typeof s.file === 'string' ? bytes(s.file).buffer : undefined, audio: s.audio?.data ? new Blob([bytes(s.audio.data)], { type: String(s.audio.type) }) : undefined, heard: s.audio?.data && heardOk(s.heard) ? s.heard : undefined }; } catch { continue; }
     if (typeof song.tex !== 'string' && !song.file) continue;
     // Out of space: the song still works until the tab closes, and the rest still arrives.
     await saveSong(song).catch(() => {});

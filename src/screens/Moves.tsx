@@ -5,7 +5,9 @@ import { Icon, toast } from '../components/bits.tsx';
 import { pluckShape, sfx } from '../lib/audio.ts';
 import { log } from '../lib/coach.ts';
 import { bump, markPractised } from '../lib/game.ts';
+import { MicError } from '../components/MicError.tsx';
 import { mic, micError } from '../lib/mic.ts';
+import { useNoMic } from '../lib/nomic.ts';
 import { MOVE_GOAL, MoveEar, moveOf, MOVES, SHAPE, type Move, type Try } from '../lib/moves.ts';
 import { TUNING } from '../lib/music.ts';
 import { getProgress, useProgress } from '../lib/store.ts';
@@ -22,6 +24,7 @@ export function Moves({ id, pick, need, onDone, onFigures }: { id?: string; /** 
 }
 
 function Trainer({ m, onDone, onFigures }: { m: Move; onDone?: () => void; onFigures: (ids: string[]) => void }) {
+  const nomic = useNoMic(), selfMade = useRef(false);
   const p = useProgress(), [on, setOn] = useState(false), [err, setErr] = useState(''), [tries, setTries] = useState<Try[]>([]), [busy, setBusy] = useState(false);
   const good = tries.filter((t) => t.ok).length, last = tries.at(-1), line = useRef<SVGPathElement>(null), quiet = useRef(0), all = useRef<Try[]>([]), began = useRef(0);
   all.current = tries;
@@ -45,12 +48,15 @@ function Trainer({ m, onDone, onFigures }: { m: Move; onDone?: () => void; onFig
     mic.stop();
     const t = all.current;
     if (!t.length) return;
-    log({ k: 'move', id: m.id, good: t.filter((x) => x.ok).length, tries: t.length });
+    // Only what the mic heard goes in the diary.
+    if (!selfMade.current) log({ k: 'move', id: m.id, good: t.filter((x) => x.ok).length, tries: t.length });
     bump({ seconds: Math.min(1200, Math.round((performance.now() - began.current) / 1000)) });
   }, []);
   useEffect(() => { if (good === MOVE_GOAL && last?.ok) { markPractised(); sfx.win(); const got = bump({}); got.quests.forEach((q) => toast(`Quest done: ${q}`, 'pick')); if (got.figures.length) onFigures(got.figures); onDone?.(); } }, [good]);
 
   const start = async () => { setErr(''); try { await mic.start(getProgress().settings.micDevice); began.current ||= performance.now(); setOn(true); } catch (e) { setErr(micError(e)); } };
+  /** Without a mic you're the judge. */
+  const mine = (ok: boolean) => { selfMade.current = true; began.current ||= performance.now(); if (ok) sfx.coin(); setTries((t) => [...t, { ok, text: ok ? 'Good. Same again.' : 'Listen once more, then try it slower.' } as Try]); };
   const hear = () => { quiet.current = performance.now() + 2300; pluckShape(TUNING[m.string - 1] + m.fret, SHAPE[m.id], m.id === 'mute'); };
   const dots: NeckDot[] = [{ string: m.string, fret: m.fret, finger: m.fingers[0], state: 'now' }, ...(m.to !== m.fret ? [{ string: m.string, fret: m.to, finger: bendy ? 0 : m.fingers[1], label: bendy ? '♪' : undefined, state: 'next' as const }] : [])];
   return (
@@ -59,19 +65,19 @@ function Trainer({ m, onDone, onFigures }: { m: Move; onDone?: () => void; onFig
         <div><h2>{m.name}</h2><p>{m.what}</p><ol className="how">{m.steps.map((s) => <li key={s}>{s}</li>)}</ol></div>
         <div className="move-score">
           <div className="move-pips" role="img" aria-label={`${good} of ${MOVE_GOAL} clean`}>{Array.from({ length: MOVE_GOAL }, (_, i) => <span key={i} className={i < good ? 'on' : ''}><Icon n="check" size={20} /></span>)}</div>
-          <p className={`move-say${last ? (last.ok ? ' ok' : ' no') : ''}`} role="status" key={tries.length}>{good >= MOVE_GOAL ? 'Five clean ones. That one’s yours.' : busy ? 'Listening…' : last?.text ?? (on ? 'Go ahead, play it.' : 'Turn on the mic, or listen first.')}</p>
+          <p className={`move-say${last ? (last.ok ? ' ok' : ' no') : ''}`} role="status" key={tries.length}>{good >= MOVE_GOAL ? 'Five clean ones. That one’s yours.' : busy ? 'Listening…' : last?.text ?? (nomic ? 'Listen first, then play it. Does yours sound like that?' : on ? 'Go ahead, play it.' : 'Turn on the mic, or listen first.')}</p>
         </div>
       </div>
       <div className="neck-dark"><Neck dots={dots} from={m.fret > 4 ? m.fret - 3 : 0} to={Math.max(5, m.fret + 3, m.to + 1)} lefty={p.look.notes.lefty} /></div>
-      {m.id !== 'mute' && <svg viewBox="0 0 600 150" className="pitch-line" role="img" aria-label="Your pitch over time">
+      {m.id !== 'mute' && !nomic && <svg viewBox="0 0 600 150" className="pitch-line" role="img" aria-label="Your pitch over time">
         <path className="from" d={`M90 ${Y(0)}H590`} /><text x="80" y={Y(0) + 5} textAnchor="end">fret {m.fret}</text>
         {goal !== 0 && <><path className="aim" d={`M90 ${Y(goal)}H590`} /><text x="80" y={Y(goal) + 5} textAnchor="end">{bendy ? 'like fret ' : 'fret '}{m.to}</text></>}
         <path ref={line} className="you" />
       </svg>}
-      <div className="row"><button className="btn dark" onClick={hear}><Icon n="volume" />Hear it</button>{!on ? <button className="btn" onClick={start}><Icon n="mic" />Turn on mic</button> : <button className="btn ghost" onClick={() => { mic.stop(); setOn(false); }}>Listening. Turn off</button>}
-        {!on && onDone && <button className="link" onClick={onDone}>I can do it, move on</button>}</div>
-      {(m.id === 'hammer' || m.id === 'pull') && <p className="small">The mic hears both notes, but it can’t always tell a second pick from your left hand. That part is up to you.</p>}
-      {err && <p className="err" role="alert">{err}</p>}
+      <div className="row"><button className="btn dark" onClick={hear}><Icon n="volume" />Hear it</button>{nomic ? <><button className="btn" onClick={() => mine(true)}>That was clean</button><button className="btn ghost" onClick={() => mine(false)}>Not quite</button></> : !on ? <button className="btn" onClick={start}><Icon n="mic" />Turn on mic</button> : <button className="btn ghost" onClick={() => { mic.stop(); setOn(false); }}>Listening. Turn off</button>}
+        {!on && !nomic && onDone && <button className="link" onClick={onDone}>I can do it, move on</button>}</div>
+      {(m.id === 'hammer' || m.id === 'pull') && !nomic && <p className="small">The mic hears both notes, but it can’t always tell a second pick from your left hand. That part is up to you.</p>}
+      {err && !nomic && <MicError text={err} />}
     </>
   );
 }

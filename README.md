@@ -1,6 +1,6 @@
 # Guitar Player
 
-Learn guitar in your browser. It shows you what to play, listens through your microphone, and tells you if you got it right. Everything runs on your own computer.
+Learn guitar in your browser. It shows you what to play, listens through your microphone, and tells you if you got it right. No microphone? It works without one too. Everything runs on your own computer.
 
 ## Start it on Windows
 
@@ -20,11 +20,19 @@ The app opens by itself at http://localhost:5151. Keep the black window open whi
 ## Your first five minutes
 
 1. Press any key to go in.
-2. Open **Training**, then the **Tuner**, and tune your guitar. When the browser asks, allow the microphone.
+2. Open **Training**, then the **Tuner**, and tune your guitar. When the browser asks, allow the microphone. Without one, the app plays each string and you match it.
 3. Open **Lessons** and press **Start**.
 4. After that, press **Start practice** on the home screen each day. It takes 10 minutes.
 
 To play a song, open **Songs** and pick one. If it's too hard, press **Easy** under the song or slow it down.
+
+## Add your own song
+
+1. Get the song as a sound file, like an MP3.
+2. Drag the file onto the app. After a few seconds, the chords are on the stage and the song plays along.
+3. If the beat or a chord is wrong, press **Fix this tab** under the song.
+
+The app works the chords out by listening, so expect some mistakes. If the song is one guitar on its own, **Fix this tab** can also write out every note.
 
 ## If something goes wrong
 
@@ -33,6 +41,7 @@ To play a song, open **Songs** and pick one. If it's too hard, press **Easy** un
 | The page doesn't open | Go to http://localhost:5151 yourself. Check that the black window is still open. |
 | It says Node.js is missing or too old | Get the newest one from [nodejs.org](https://nodejs.org), then start the app again. |
 | It can't hear you | Click the icon left of the web address and allow the microphone. |
+| I don't have a microphone | Nothing to do. The app hides the mic buttons, and you give yourself the stars. If you have one but don't want to use it, press the cog, open **Practice**, and turn on **I play without a mic**. |
 | It scores notes you didn't play | It's hearing itself. Turn your speakers down or wear headphones. |
 | Good notes count as late | Press the cog, open **Mic and backup**, and press **Measure it**. |
 | It got a note wrong | Press **That was right**. |

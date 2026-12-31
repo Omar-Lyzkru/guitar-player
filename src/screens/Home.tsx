@@ -5,6 +5,7 @@ import { sfx } from '../lib/audio.ts';
 import { canClaim, claimDaily, DAILY, FIGURES, playedToday, QUEST_PICKS, todaysQuests } from '../lib/game.ts';
 import { findSong, useSongs } from '../lib/library.ts';
 import { type Song } from '../lib/songs.ts';
+import { useNoMic } from '../lib/nomic.ts';
 import { useProgress } from '../lib/store.ts';
 import { DailyCard } from './Daily.tsx';
 import { LessonCard } from './Lessons.tsx';
@@ -22,9 +23,9 @@ export function Home({ play, go, onFigures, shop }: { play: (s: Song) => void; g
   const up = findSong(queue[skip % queue.length])!;
   const band = lineup(p);
   const recent = p.recent.map(findSong).filter((s): s is Song => !!s && s.kind === 'song').slice(0, 6);
-  const quests = todaysQuests(p);
+  const quests = todaysQuests(p, useNoMic());
   const claim = canClaim(p), day = p.daily.day % 7;
-  const nextFig = FIGURES.filter((f) => !p.figures.includes(f.id)).map((f) => ({ f, k: Math.min(1, f.have(p) / f.goal) })).sort((a, b) => b.k - a.k)[0];
+  const nomic = useNoMic(), nextFig = FIGURES.filter((f) => !p.figures.includes(f.id) && !(nomic && /mic on/.test(f.how))).map((f) => ({ f, k: Math.min(1, f.have(p) / f.goal) })).sort((a, b) => b.k - a.k)[0];
   const goal = p.look.practice.goal * 60, done = playedToday(p);
 
   const take = () => {

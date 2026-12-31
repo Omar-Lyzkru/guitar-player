@@ -3,7 +3,7 @@ import { Icon, toast, Toasts } from './components/bits.tsx';
 import { applyLook } from './lib/apply.ts';
 import { sfx } from './lib/audio.ts';
 import { levelOf, playedToday, rankOf, rollQuests } from './lib/game.ts';
-import { findSong } from './lib/library.ts';
+import { findSong, useSongs } from './lib/library.ts';
 import { stepOf } from './lib/path.ts';
 import type { Song } from './lib/songs.ts';
 import { getProgress, today, useProgress, yesterday } from './lib/store.ts';
@@ -27,6 +27,7 @@ const partNo = (x = '') => (/^\d{1,3}$/.test(x) ? +x : null);
 
 export function App() {
   const p = useProgress();
+  useSongs();
   const [entered, setEntered] = useState(false);
   const [route, setRoute] = useState(readHash);
   const [add, setAdd] = useState<AddStart | null>(null);

@@ -19,6 +19,8 @@ export type Song = {
   audio?: Blob;
   /** Seconds into the recording where beat 0 falls */
   offset?: number;
+  /** What was heard in the recording, so the timing can be put right later */
+  heard?: import('./transcribe.ts').Heard;
   /** Chords-over-lyrics text */
   sheet?: string;
   /** Album picture from the song lookup */

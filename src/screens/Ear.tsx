@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Neck, type NeckDot } from '../components/Neck.tsx';
 import { ChordBox, Icon, toast } from '../components/bits.tsx';
+import { MicError } from '../components/MicError.tsx';
 import { useMic } from '../components/useMic.ts';
 import { audio, sfx, soft } from '../lib/audio.ts';
 import { log } from '../lib/coach.ts';
@@ -103,16 +104,16 @@ function Quiz({ s, need, onDone, auto, onFigures }: Omit<Props, 'pick'> & { s: E
         {!m.on && !open && <div className="chips">{choices.map(([label, v]) => <button key={v} disabled={out.includes(String(v))} onClick={() => answer(v, true)}>{label}{!s.chords && <small>{(v as number) < 52 ? 'low' : (v as number) >= 64 ? 'high' : ''}</small>}</button>)}</div>}
         <div className="row">
           {open === 'shown' ? <button className="btn" onClick={onward}>{n >= ASKS ? 'Finish' : 'Next'}</button> : !open && <button className="btn ghost" onClick={() => { live.current.open = 'shown'; setOpen('shown'); setSay(ask.chord ? `It’s ${ask.chord}. Play it and compare.` : `It’s ${noteName(midiOf(ask.note!))}. Play it and compare.`); play(ask); }}>Show me</button>}
-          {!m.on && <button className="btn dark" onClick={() => void m.start()}><Icon n="mic" />Answer with your guitar</button>}
+          {!m.on && !m.none && <button className="btn dark" onClick={() => void m.start()}><Icon n="mic" />Answer with your guitar</button>}
         </div>
       </> : <>
         <p>{ASKS} {what}s. Each one plays, and you find it{m.on ? ' on your guitar' : ''}. Try as often as you like. The score counts first tries.</p>
         <div className="row"><button className="btn big" onClick={() => { audio(); begin(); }}><Icon n="play" />{end === null ? 'Start' : 'Go again'}</button>
-          {!m.on && <button className="btn dark" onClick={() => void m.start()}><Icon n="mic" />Answer with your guitar</button>}</div>
+          {!m.on && !m.none && <button className="btn dark" onClick={() => void m.start()}><Icon n="mic" />Answer with your guitar</button>}</div>
         {best >= 0 && <p className="small">Your best: {Math.round(best * ASKS)} of {ASKS}.</p>}
       </>}
     </div>
     {m.on && !p.settings.headphones && <p className="small">The mic waits until the app’s sound has died away, about a second and a half.</p>}
-    {m.err && <p className="err" role="alert">{m.err}</p>}
+    {m.err && !m.none && <MicError text={m.err} />}
   </>;
 }

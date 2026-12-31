@@ -8,7 +8,9 @@ import { finishDaily, playedToday } from '../lib/game.ts';
 import { earOf } from '../lib/ear.ts';
 import { findSong, useSongs } from '../lib/library.ts';
 import { patternOf } from '../lib/strum.ts';
+import { MicError } from '../components/MicError.tsx';
 import { mic, micError } from '../lib/mic.ts';
+import { useNoMic } from '../lib/nomic.ts';
 import { getProgress, today, useProgress, type Progress } from '../lib/store.ts';
 import { EarTrainer } from './Ear.tsx';
 import { Strum } from './Strum.tsx';
@@ -37,14 +39,14 @@ export function DailyCard({ go }: { go: (to: string) => void }) {
 export function Daily({ step, tool, go, onFigures }: { step: number | null; /** Inside a strumming or ear training part. 'mic' answers with the guitar */ tool?: string; go: (to: string) => void; onFigures: (ids: string[]) => void }) {
   const p = useProgress(), book = useBook(), [plan] = useState(() => todaysPlan(findSong, book));
   const at = step ?? Math.min(doneToday(p), plan.parts.length), over = at >= plan.parts.length, [prize, setPrize] = useState(0), once = useRef(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(''), nomic = useNoMic();
   useEffect(() => {
     if (once.current) return;
     once.current = true;
     const got = finishDaily(at);
     if (got) { setPrize(got.picks); if (got.picks) sfx.win(); if (got.figures.length) onFigures(got.figures); }
   }, []);
-  const start = (i: number, m = '') => go(plan.parts[i].tool ? `daily/${i}/${m || p.look.practice.mic ? 'mic' : 'go'}` : `play/${encodeURIComponent(plan.parts[i].song)}/daily/${i}${m}`);
+  const start = (i: number, m = '') => go(plan.parts[i].tool ? `daily/${i}/${m || (p.look.practice.mic && !nomic) ? 'mic' : 'go'}` : `play/${encodeURIComponent(plan.parts[i].song)}/daily/${i}${m}`);
   // Asking here means the browser's question doesn't pop up in the middle of a song.
   const withMic = async () => { try { await mic.start(getProgress().settings.micDevice); mic.stop(); start(at, '/mic'); } catch (e) { setErr(micError(e)); } };
   if (over) {
@@ -74,9 +76,9 @@ export function Daily({ step, tool, go, onFigures }: { step: number | null; /** 
         <li key={i} className={i < at ? 'done' : i === at ? 'now' : ''}>
           <span className="ten-n">{i < at ? <Icon n="check" size={26} /> : <><b>{y.minutes}</b> min</>}</span>
           <div><p>{TITLE[y.kind]}</p><h2>{partTitle(y)}</h2>{i === at && <p>{y.why}</p>}{i === at && y.kind === 'song' && b && <Stars n={b.stars} size={18} />}</div>
-          {i === at && <div className="row"><button className="btn big" onClick={() => (p.look.practice.mic ? start(i) : void withMic())}><Icon n="mic" />Start</button>{!p.look.practice.mic && y.kind !== 'strum' && <button className="btn ghost" onClick={() => start(i)}>Without the mic</button>}</div>}
+          {i === at && <div className="row"><button className="btn big" onClick={() => (p.look.practice.mic || nomic ? start(i) : void withMic())}><Icon n={nomic ? 'play' : 'mic'} />Start</button>{!p.look.practice.mic && !nomic && <button className="btn ghost" onClick={() => start(i)}>Without the mic</button>}</div>}
         </li>))}</ol>
-      {err && <p className="err" role="alert">{err}</p>}
+      {err && !nomic && <MicError text={err} />}
       <button className="link" onClick={() => go(`daily/${at + 1}`)}>Skip this part</button>
     </main>
   );

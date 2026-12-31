@@ -368,3 +368,10 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 18px; } legend 
 .ear-play { display: grid; justify-items: center; gap: 4px; padding: 14px 34px; border-radius: calc(20px * var(--round)); background: var(--red); color: var(--on-red, #fff); font-weight: 750; } .ear-play:hover { filter: brightness(1.06); } .ear-play:active { translate: 0 2px; } .ear-say { font-size: 21px; font-weight: 750; min-height: 1.4em; text-wrap: balance; } .ear-n { font-weight: 650; }
 .ear-hidden { width: 150px; height: 168px; display: grid; place-items: center; font: 400 80px/1 var(--show); border-radius: calc(16px * var(--round)); background: color-mix(in srgb, var(--fg) 8%, transparent); } .ear-end { font-size: 18px; } .ear-end b { font-size: 26px; }
 @media (max-width: 520px) { .takes .pair { grid-template-columns: 1fr; } .take-list li { flex-wrap: wrap; } .take-list div { flex: 1 0 100%; } .when { font-size: 11px; padding: 0 2px; } .hand b { font-size: 16px; } }
+
+/* fixing a tab, and rating yourself */
+.fix-tab { display: grid; gap: 12px; } .fix-tab h3 { margin: 6px 0 0; } .fix-tab p { margin: 0; } .fix-tab .link { justify-self: start; } .fix-tab .choose button { padding: 12px 14px; }
+.rate { display: grid; gap: 10px; width: 100%; } .rate h3 { margin: 0; } .choose.three { grid-template-columns: repeat(3, 1fr); } .choose.three button { padding: 14px 10px; justify-items: center; text-align: center; }
+.row.middle { justify-content: center; }
+@media (max-width: 560px) { .choose.three { grid-template-columns: 1fr; } }
+.mic-error { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .mic-error .err { margin: 0; }
