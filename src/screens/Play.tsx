@@ -12,7 +12,7 @@ import { passStep, shortOf, type Passed, type Step } from '../lib/path.ts';
 import { Prize, wonTitle } from './Lessons.tsx';
 import { barList, faults, log, say, type Fault } from '../lib/coach.ts';
 import { DailyBar } from './Daily.tsx';
-import { mic, micError, type Recording } from '../lib/mic.ts';
+import { mic, MIC_LOST, micError, type Recording } from '../lib/mic.ts';
 import { TUNING } from '../lib/music.ts';
 import { Player } from '../lib/player.ts';
 import type { Song } from '../lib/songs.ts';
@@ -107,7 +107,9 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
   const seenSlip = useRef(0), slipTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Keeps the sound around a note that was marked wrong, until the song is played again. due: when it should have been heard. */
   const doubt = (i: number, s: NonNullable<ReturnType<Judge['wrongNow']>>, said: string, due: number) => {
+    const run = judge.current;
     const keep = () => {
+      if (judge.current !== run) return; // started over since
       const clip = mic.clip(due - 2000, due + 1200);
       if (!clip) return;
       const d = doubts.current;
@@ -284,6 +286,8 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
     } catch (e) { setMicMsg(micError(e)); }
   };
 
+  useEffect(() => mic.onLost(() => { setMicOn(false); setMicMsg(MIC_LOST); player.setGuide(1); }), [player]);
+
   const gotIt = useCallback(() => { if (player.holding) { judge.current!.skip(player.cursor); player.advance(true); } }, [player]);
   const setWait = (on: boolean) => { restartScore(); player.setWaiting(on); };
   const barAt = () => Math.max(0, player.bars.findIndex((b) => player.time < b.end - 0.01));
@@ -303,7 +307,8 @@ export function Play({ song, lesson, daily, listen, bars, slow, go, onExit, onFi
       // A button that has focus keeps Enter and Space for itself.
       if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest('a') ) return;
       e.preventDefault();
-      f();
+      // Holding a key down repeats only what makes sense to repeat.
+      if (!e.repeat || ['prev', 'next', 'slower', 'faster'].includes(name)) f();
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);

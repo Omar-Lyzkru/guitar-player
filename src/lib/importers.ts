@@ -30,9 +30,12 @@ export function songFromMidi(data: ArrayBuffer, partIndex: number, title: string
   const bpm = Math.max(30, Math.min(260, midi.header.tempos[0]?.bpm ?? 120));
   const [beats, unit] = midi.header.timeSignatures[0]?.timeSignature ?? [4, 4];
   const raw: RawNote[] = midi.tracks[partIndex].notes.map((n) => ({ start: n.ticks / ppq, dur: n.durationTicks / ppq, midi: n.midi }));
+  // A stray note hours after the end would add thousands of empty bars.
+  const near = raw.filter((n) => n.start < 4000);
+  if (!near.length) throw new Error('That part has no notes near the start.');
   // Line up chords whose notes were recorded a hair apart.
-  for (const n of raw) n.start = Math.round(n.start * 12) / 12;
-  const notes = assignFrets(raw);
+  for (const n of near) n.start = Math.round(n.start * 12) / 12;
+  const notes = assignFrets(near);
   const length = (notes.at(-1)?.start ?? 1) * (60 / bpm);
   return {
     id: newId(), title, artist: midi.tracks[partIndex].name || 'MIDI import', kind: 'song', source: 'file', style: 'Imported', bpm: Math.round(bpm),
@@ -92,7 +95,8 @@ export function parseTextTab(text: string): { notes: TabNote[]; bars: number } {
       const at = [...cols.keys()].sort((x, y) => x - y);
       const lead = Math.min(at[0] ?? 0, 1);
       // Very wide "bars" are several bars drawn without lines.
-      const span = Math.max(1, Math.round((b - a) / 40));
+      // So are ones with more notes than sixteenths to put them on.
+      const span = Math.max(1, Math.round((b - a) / 40), Math.ceil(at.length / 16));
       const slots = 16 * span;
       let last = -1;
       at.forEach((c, n) => {
@@ -123,6 +127,7 @@ export function songFromText(text: string, title: string, artist: string, bpm: n
   const kind = detectText(text.replace(/\[\/?(ch|tab)\]/g, ''));
   const clean = text.replace(/\r/g, '').replace(/\[\/?(ch|tab)\]/g, '');
   const base = { id: newId(), title, artist: artist || 'Pasted', kind: 'song' as const, source: 'text' as const, style: 'Imported', bpm, addedAt: Date.now() };
+  if (kind === 'abc' && !parseAbc(clean).notes.length) throw new Error('That looks like ABC notation, but there are no notes in it.');
   if (kind === 'abc') return { ...abcSong(base.id, clean, { title: title || undefined, bpm }), ...base, title: title || parseAbc(clean).title };
   if (kind === 'tab') {
     const { notes } = parseTextTab(clean);

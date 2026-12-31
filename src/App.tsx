@@ -20,7 +20,10 @@ import { Start } from './screens/Start.tsx';
 import { Training, type Tool } from './screens/Training.tsx';
 
 const TABS = [['home', 'Home'], ['lessons', 'Lessons'], ['songs', 'Songs'], ['favorites', 'Favorites'], ['training', 'Training'], ['figures', 'The band']] as const;
-const readHash = () => location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+const decode = (x: string) => { try { return decodeURIComponent(x); } catch { return x; } };
+const readHash = () => location.hash.replace(/^#\/?/, '').split('/').map(decode);
+/** A part of the daily practice: 0, 1, 2 and so on. */
+const partNo = (x = '') => (/^\d{1,3}$/.test(x) ? +x : null);
 
 export function App() {
   const p = useProgress();
@@ -37,15 +40,16 @@ export function App() {
     const h = () => setRoute(readHash());
     // A new day can start while the app is open.
     const v = () => { if (!document.hidden) rollQuests(); };
-    addEventListener('hashchange', h); document.addEventListener('visibilitychange', v);
-    return () => { removeEventListener('hashchange', h); document.removeEventListener('visibilitychange', v); };
+    const n = () => toast('This browser isn’t saving your progress. It may be out of space, or a private window.');
+    addEventListener('hashchange', h); addEventListener('not-saving', n); document.addEventListener('visibilitychange', v);
+    return () => { removeEventListener('hashchange', h); removeEventListener('not-saving', n); document.removeEventListener('visibilitychange', v); };
   }, []);
 
   useLayoutEffect(() => { void applyLook(p.look); }, [p.look]);
   useEffect(() => { document.title = p.look.home.title || 'Guitar Player'; }, [p.look.home.title]);
 
   const go = useCallback((to: string) => { location.hash = `/${to}`; }, []);
-  const [tab, sub, third, slow, extra] = route, daily = tab === 'play' && third === 'daily' ? +slow : undefined, bars = tab === 'play' && third === 'bars' ? /^(\d+)-(\d+)$/.exec(slow ?? '') : null;
+  const [tab, sub, third, slow, extra] = route, daily = tab === 'play' && third === 'daily' ? partNo(slow) ?? undefined : undefined, bars = tab === 'play' && third === 'bars' ? /^(\d+)-(\d+)$/.exec(slow ?? '') : null;
   const song = tab === 'play' && sub ? findSong(sub) : undefined;
   const step = stepOf((tab === 'play' ? third : tab === 'lessons' ? sub : '') ?? '');
   const play = useCallback((s: Song) => go(`play/${encodeURIComponent(s.id)}`), [go]);
@@ -89,7 +93,7 @@ export function App() {
             <button className="round cog" onClick={() => openShop()} aria-label="Customize" title="Customize"><Icon n="gear" /></button>
           </div>
         </header>
-        {active === 0 && (tab === 'daily' ? <Daily key={`${sub ?? ''}/${third ?? ''}`} step={sub ? +sub || 0 : null} tool={third} go={go} onFigures={onFigures} /> : sub === 'progress' ? <ProgressPage go={go} /> : <Home play={play} go={go} onFigures={onFigures} shop={openShop} />)}
+        {active === 0 && (tab === 'daily' ? <Daily key={`${sub ?? ''}/${third ?? ''}`} step={partNo(sub)} tool={third} go={go} onFigures={onFigures} /> : sub === 'progress' ? <ProgressPage go={go} /> : <Home play={play} go={go} onFigures={onFigures} shop={openShop} />)}
         {active === 1 && (step ? <Lesson key={step.id} step={step} go={go} onFigures={onFigures} /> : <Lessons go={go} />)}
         {active === 2 && <Songs play={play} add={(a) => setAdd(a ?? {})} />}
         {active === 3 && <Favorites play={play} go={go} />}

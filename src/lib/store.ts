@@ -56,6 +56,8 @@ export type Progress = {
 };
 
 const KEY = 'guitar-player';
+/** Nothing when the browser blocks storage. Even asking throws then. */
+const disk = (() => { try { return localStorage; } catch { return null; } })();
 export const FRESH: Progress = {
   v: 1, xp: 0, picks: 0,
   streak: { last: '', count: 0, best: 0 },
@@ -69,9 +71,26 @@ export const FRESH: Progress = {
   days: {}, log: [], ways: {}, plan: null, device: '', savedAt: 0, others: {}, marks: {},
 };
 
-const obj = (x: any) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+const obj = (x: any): any => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 const newDevice = () => Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
-const tally = (t: any): Tally => ({ at: +t?.at || 0, xp: +t?.xp || 0, picks: +t?.picks || 0, stats: obj(t?.stats), plays: obj(t?.plays), days: obj(t?.days) });
+const tally = (t: any): Tally => ({ at: num(t?.at), xp: num(t?.xp), picks: num(t?.picks), stats: nums(t?.stats), plays: nums(t?.plays), days: nums(t?.days) });
+
+// A save can come from an old version, another computer or a damaged file, so everything in it is checked before use.
+const num = (x: any, d = 0) => (Number.isFinite(x) ? (x as number) : d);
+const words = (x: any): string[] => (Array.isArray(x) ? x.filter((s) => typeof s === 'string') : []);
+const each = (x: any, good: (v: any, k: string) => boolean): Record<string, any> => Object.fromEntries(Object.entries(obj(x)).filter(([k, v]) => good(v, k)));
+const nums = (x: any): Record<string, number> => each(x, Number.isFinite);
+/** Keeps what has the right type and takes the rest from `d`. */
+const fill = <T extends object>(d: T, x: any): T => ({ ...d, ...each(x, (v, k) => (typeof (d as any)[k] === 'number' ? Number.isFinite(v) : typeof v === typeof (d as any)[k])) });
+const NEEDS: Record<string, [string, ...string[]]> = { song: ['id', 'speed'], bars: ['id', 'from', 'to', 'acc', 'speed'], changes: ['set', 'n'], move: ['id', 'good', 'tries'], strum: ['id', 'good', 'tries', 'bpm'], ear: ['id', 'good', 'tries'] };
+const line = (e: any): boolean => {
+  if (!Number.isFinite(e?.at) || typeof e.k !== 'string') return false;
+  const [name, ...rest] = NEEDS[e.k] ?? [];
+  return !name || (typeof e[name] === 'string' && rest.every((k) => Number.isFinite(e[k])) && (e.k !== 'song' || ((e.acc === null || Number.isFinite(e.acc)) && (e.weak === undefined || (Array.isArray(e.weak) && e.weak.length === 3 && e.weak.every(Number.isFinite))))));
+};
+const PARTS = ['warm', 'weak', 'song', 'strum', 'ear'];
+const plan = (x: any): Progress['plan'] => (typeof x?.date === 'string' && Number.isInteger(x.done) && x.done >= 0 && Array.isArray(x.parts) && x.parts.length > 0
+  && x.parts.every((y: any) => PARTS.includes(y?.kind) && typeof y.song === 'string' && y.minutes > 0 && typeof y.why === 'string' && (y.tool === undefined || typeof y.tool === 'string') && (y.bars === undefined || (Array.isArray(y.bars) && y.bars.length === 2 && y.bars.every(Number.isInteger)))) ? x : null);
 
 /** Fills in anything an older save doesn't have. */
 export function upgrade(p: any): Progress {
@@ -85,30 +104,46 @@ export function upgrade(p: any): Progress {
   // Lessons came later: put their card on a home screen saved before that.
   if (!p.path && !order.split(',').includes('lesson')) look.home = { ...look.home, order: order.includes('gig') ? order.replace('gig', 'gig,lesson') : `lesson,${order}` };
   return {
-    ...FRESH, ...p, plain: true, stats: { ...FRESH.stats, ...p.stats }, settings: { ...FRESH.settings, ...p.settings }, look, path: p.path && typeof p.path === 'object' ? p.path : {},
+    ...FRESH, ...p, plain: true, stats: fill(FRESH.stats, p.stats), settings: fill(FRESH.settings, p.settings), look, path: each(p.path, (x) => typeof x?.at === 'string'),
+    xp: num(p.xp), picks: num(p.picks), active: typeof p.active === 'string' ? p.active : FRESH.active, favs: words(p.favs), recent: words(p.recent), unseen: words(p.unseen),
+    streak: fill(FRESH.streak, p.streak), daily: fill(FRESH.daily, p.daily), plays: nums(p.plays), best: each(p.best, (b) => [b?.acc, b?.stars, b?.speed].every(Number.isFinite)),
+    quests: { date: typeof p.quests?.date === 'string' ? p.quests.date : '', done: words(p.quests?.done), base: nums(p.quests?.base) },
+    today: fill(FRESH.today, p.today), edits: Object.fromEntries(Object.entries(obj(p.edits)).map(([id, e]) => [id, each(e, (v) => typeof v === 'string')])),
     looks: (Array.isArray(p.looks) ? p.looks : []).map((x: any) => ({ name: String(x?.name ?? 'Look').slice(0, 30), look: cleanLook(x?.look) })),
-    crew: (Array.isArray(p.crew) ? p.crew : []).filter((c: any) => typeof c?.id === 'string' && typeof c.pic === 'string').map((c: any) => ({ id: c.id, name: String(c.name ?? '').slice(0, 24), pic: c.pic, raw: String(c.raw ?? c.pic), cut: !!c.cut, flip: !!c.flip, size: Math.max(60, Math.min(130, +c.size || 100)) })), lineup: Array.isArray(p.lineup) ? p.lineup.filter((x: any) => typeof x === 'string') : [],
-    figures: [...new Set(['patch', ...(p.figures ?? [])])] as string[],
-    days: p.days ? obj(p.days) : p.today?.date ? { [p.today.date]: p.today.seconds } : {}, log: Array.isArray(p.log) ? p.log.filter((e: any) => typeof e?.at === 'number' && typeof e.k === 'string') : [],
+    crew: (Array.isArray(p.crew) ? p.crew : []).filter((c: any) => typeof c?.id === 'string' && typeof c.pic === 'string').map((c: any) => ({ id: c.id, name: String(c.name ?? '').slice(0, 24), pic: c.pic, raw: String(c.raw ?? c.pic), cut: !!c.cut, flip: !!c.flip, size: Math.max(60, Math.min(130, +c.size || 100)) })), lineup: words(p.lineup),
+    figures: [...new Set(['patch', ...words(p.figures)])],
+    days: p.days ? each(p.days, (v, k) => Number.isFinite(v) && /^\d{4}-\d\d-\d\d$/.test(k)) : p.today?.date ? nums({ [p.today.date]: p.today.seconds }) : {}, log: Array.isArray(p.log) ? p.log.filter(line) : [],
     ways: Object.fromEntries(Object.entries(obj(p.ways)).filter(([, w]: [string, any]) => [1, 2, 3].includes(w?.way)).map(([id, w]: [string, any]) => [id, { way: w.way, capo: !!w.capo, at: +w.at || 0 }])),
-    plan: Array.isArray(p.plan?.parts) ? p.plan : null, marks: obj(p.marks),
-    device: typeof p.device === 'string' && p.device ? p.device : newDevice(), savedAt: +p.savedAt || 0, others: Object.fromEntries(Object.entries(obj(p.others)).map(([k, t]) => [k, tally(t)])),
+    plan: plan(p.plan), marks: each(p.marks, (m) => Number.isFinite(m?.at) && typeof m.on === 'boolean'),
+    device: typeof p.device === 'string' && p.device ? p.device : newDevice(), savedAt: num(p.savedAt), others: Object.fromEntries(Object.entries(obj(p.others)).map(([k, t]) => [k, tally(t)])),
   };
 }
 
 const read = (): Progress => {
+  let raw: string | null = null;
   try {
-    const p = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return p?.v === 1 ? upgrade(p) : { ...structuredClone(FRESH), device: newDevice() };
-  } catch { return { ...structuredClone(FRESH), device: newDevice() }; }
+    raw = disk?.getItem(KEY) ?? null;
+    const p = JSON.parse(raw ?? 'null');
+    if (p?.v === 1) return upgrade(p);
+  } catch { /* unreadable: start fresh */ }
+  // Starting fresh writes over the old save, so an unreadable one is put aside first.
+  try { if (raw) disk?.setItem(`${KEY}-unreadable`, raw); } catch { /* no room */ }
+  return { ...structuredClone(FRESH), device: newDevice() };
 };
 
-let state: Progress = typeof localStorage === 'undefined' ? structuredClone(FRESH) : read();
+let state: Progress = disk ? read() : structuredClone(FRESH);
+let warned = false;
 const subs = new Set<() => void>();
+// The app open in a second tab: take over what it saves, so the two never write over each other.
+if (disk && typeof addEventListener === 'function') addEventListener('storage', (e) => {
+  if (e.key !== KEY || !e.newValue) return;
+  try { const p = JSON.parse(e.newValue); if (p?.v === 1) { state = upgrade(p); subs.forEach((s) => s()); } } catch { /* keep what's here */ }
+});
 export const getProgress = () => state;
 export function setProgress(change: Partial<Progress> | ((p: Progress) => Partial<Progress>)) {
   state = { ...state, ...(typeof change === 'function' ? change(state) : change) };
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage full or blocked: keep playing */ }
+  // Storage full or blocked: say so once, and keep playing.
+  try { disk!.setItem(KEY, JSON.stringify(state)); } catch { if (!warned && typeof dispatchEvent === 'function') { warned = true; dispatchEvent(new Event('not-saving')); } }
   subs.forEach((s) => s());
 }
 /** Remember that something was added or taken away just now. */

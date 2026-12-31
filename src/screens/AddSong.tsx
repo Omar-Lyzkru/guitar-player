@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Icon, Modal } from '../components/bits.tsx';
+import { Icon, Modal, toast } from '../components/bits.tsx';
 import { audio } from '../lib/audio.ts';
 import { bump } from '../lib/game.ts';
 import { detectText, midiParts, newId, songFromMidi, songFromText, type MidiPart } from '../lib/importers.ts';
@@ -37,13 +37,15 @@ export function AddSong({ start, close, play, onFigures }: { start: AddStart; cl
 
   const save = async (s: Song, ownTitle: unknown = false) => {
     const full = { ...s, title: (!ownTitle && title.trim()) || s.title, artist: artist.trim() || s.artist, ...(start.art ? { art: start.art } : {}) };
-    await saveSong(full).catch(() => setErr('Saved for now, but this browser is out of space, so it won’t be here next time.'));
+    await saveSong(full).catch(() => toast('This browser couldn’t save the song. It works until you close the tab.'));
     const got = bump({ imports: 1 });
     close();
     play(full);
     if (got.figures.length) onFigures(got.figures);
   };
-  const attempt = async (f: () => Promise<void> | void) => { setErr(''); try { await f(); } catch (e) { if (alive.current) { setErr((e as Error).message); setWork(null); } } };
+  // One thing at a time, so a double click doesn't add a song twice.
+  const busy = useRef(false);
+  const attempt = async (f: () => Promise<void> | void) => { if (busy.current) return; busy.current = true; setErr(''); try { await f(); } catch (e) { if (alive.current) { setErr((e as Error).message); setWork(null); } } finally { busy.current = false; } };
 
   const take = (f: File) => attempt(async () => {
     const name = title.trim() || nameOf(f);

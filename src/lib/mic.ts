@@ -72,15 +72,30 @@ export class Mic {
 
   static devices = async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
 
-  async start(deviceId?: string) {
-    if (this.stream) return;
+  private starting: Promise<void> | null = null;
+  /** Goes up on every stop, so a permission given too late doesn't switch the mic on after you've left. */
+  private turn = 0;
+  /** Called when the microphone goes away by itself, like when it's unplugged. */
+  private lost = new Set<() => void>();
+  onLost(l: () => void) { this.lost.add(l); return () => { this.lost.delete(l); }; }
+
+  start(deviceId?: string): Promise<void> {
+    if (this.stream) return Promise.resolve();
+    const job = (this.starting ??= this.open(deviceId).finally(() => { if (this.starting === job) this.starting = null; }));
+    return job;
+  }
+  private async open(deviceId?: string) {
+    const turn = this.turn;
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser can’t use a microphone here. Open the app at http://localhost, not from a file.');
     // Speech clean-up features treat a ringing guitar as noise, so turn them off.
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { deviceId: deviceId ? { ideal: deviceId } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
+    if (turn !== this.turn) { stream.getTracks().forEach((t) => t.stop()); throw new DOMException('', 'AbortError'); }
+    this.stream = stream;
+    for (const t of stream.getTracks()) t.onended = () => { if (this.stream === stream) { this.stop(); this.lost.forEach((l) => l()); } };
     const c = audio();
-    this.src = c.createMediaStreamSource(this.stream);
+    this.src = c.createMediaStreamSource(stream);
     this.node = c.createAnalyser();
     this.node.fftSize = 16384;
     this.src.connect(this.node);
@@ -145,6 +160,7 @@ export class Mic {
   get on() { return !!this.stream; }
 
   stop() {
+    this.turn++; this.starting = null;
     cancelAnimationFrame(this.raf);
     this.src?.disconnect();
     this.tapeNode?.disconnect(); this.tapeNode = null; this.tape = null;
@@ -157,6 +173,7 @@ export class Mic {
 
 let worklet: Promise<void> | null = null;
 export const mic = new Mic();
+export const MIC_LOST = 'The microphone stopped. Plug it back in and turn it on again.';
 export function micError(e: unknown): string {
   const n = (e as Error)?.name;
   if (n === 'NotAllowedError') return 'The browser blocked the microphone. Click the icon next to the address bar, allow the microphone, and try again.';

@@ -150,7 +150,8 @@ async function joinApi(url, req, res) {
 }
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  let url;
+  try { url = new URL(`http://localhost${req.url}`); } catch { res.writeHead(400).end(); return; }
   if (url.pathname.startsWith('/api/join/')) return void joinApi(url, req, res);
   if (url.pathname.startsWith('/api/')) return void api(url, res);
   let path;
@@ -162,7 +163,7 @@ const server = createServer((req, res) => {
     'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'content-length': statSync(path).size,
     'cache-control': path.includes(`${sep}assets${sep}`) ? 'max-age=31536000, immutable' : 'no-cache',
   });
-  createReadStream(path).pipe(res);
+  createReadStream(path).on('error', () => res.destroy()).pipe(res);
 });
 
 const address = `http://localhost:${port}`;

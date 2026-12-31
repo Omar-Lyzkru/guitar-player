@@ -151,7 +151,8 @@ export class Player {
       const t = this.toTime(e.currentTick);
       if (this.playing && t < this.sync.t - 0.3 && this.loop) { this.time = t; this.nextBeat = Math.max(0, this.beats.findIndex((b) => b.t >= t - 0.001)); this.onLoop(); }
       this.sync = { t, at: performance.now() };
-      this.counting = false;
+      // Jumping around during the count-in reports a position too.
+      if (!this.countTimer.length) this.counting = false;
       if (!this.playing) this.time = t;
     });
     api.playerStateChanged.on((e) => {
@@ -187,7 +188,8 @@ export class Player {
   /** Opens the song afresh, makes it easier if asked, and puts it on the page. */
   private async show() {
     const at = window.alphaTab, song = this.song, settings = new at.Settings();
-    const score = song.file ? await readScore(song.file) : at.importer.ScoreLoader.loadAlphaTex(song.tex!, settings);
+    const written = () => { try { return at.importer.ScoreLoader.loadAlphaTex(song.tex!, settings); } catch { throw new Error('This song’s tab is damaged. Delete it from Songs and add it again.'); } };
+    const score = song.file ? await readScore(song.file) : written();
     if (this.dead) return;
     if (song.file) for (const t of score.tracks) for (const st of t.staves) if (st.isStringed) { st.showTablature = true; st.showStandardNotation = false; }
     this.eased = this.way < 3 ? ease(score, this.track, this.way as 1 | 2, this.useCapo, at.model.Note, settings) : null;
@@ -200,7 +202,8 @@ export class Player {
     const done = new Promise<void>((ok) => { this.onMidi = ok; });
     await this.show();
     if (this.dead) return;
-    await done;
+    await Promise.race([done, new Promise((ok) => setTimeout(ok, 8000))]);
+    if (this.dead) return;
     this.onMidi = () => {};
     this.applyGuide();
     if (loop) this.setLoop(loop);
@@ -208,7 +211,9 @@ export class Player {
     this.onChange();
   }
   /** Switches between the easy, medium and full version. The place in the song stays. */
-  async setWay(way: Way, useCapo = this.useCapo) { this.way = way; this.useCapo = useCapo; await this.rebuild(); }
+  setWay(way: Way, useCapo = this.useCapo) { this.way = way; this.useCapo = useCapo; return (this.queue = this.queue.then(() => this.rebuild())); }
+  /** One rebuild at a time, however fast the buttons are pressed. */
+  private queue: Promise<void> = Promise.resolve();
   /** The capo this part is written for, if any */
   get neckCapo() { return this.api?.score?.tracks[this.track]?.staves[0]?.capo ?? 0; }
   /** Frets everything has moved up by: a capo on the neck, or the guitar's own tuning. */
@@ -339,13 +344,15 @@ export class Player {
   }
   /** One bar of clicks, then go. */
   private countThen(go: () => void) {
+    this.countTimer.forEach(clearTimeout);
+    this.countTimer = [];
     if (!this.countIn) { go(); return; }
     this.counting = true;
     const i = Math.max(0, this.bars.findIndex((b) => this.time < b.end - 0.01)), b = this.bars[i];
     const inBar = Math.max(1, this.beats.filter((x) => x.t >= b.start - 0.001 && x.t < b.end - 0.001).length), n = inBar < 3 ? inBar * 2 : inBar;
     const gap = ((b.end - b.start) / inBar / this.speed) * 1000;
     this.countTimer = Array.from({ length: n }, (_, k) => setTimeout(() => click(k === 0), k * gap));
-    this.countTimer.push(setTimeout(go, n * gap));
+    this.countTimer.push(setTimeout(() => { this.countTimer = []; go(); }, n * gap));
   }
 
   private selfSeek = false;
@@ -376,7 +383,7 @@ export class Player {
   // ------------------------------------------------------------- controls
 
   play() {
-    if (this.playing || !this.groups.length) return;
+    if (this.dead || this.playing || !this.groups.length) return;
     if (this.time >= this.duration - 0.05) this.seek(this.loop ? this.bars[this.loop[0]].start : 0);
     if (this.mode === 'synth') {
       if (!this.ready) return;
@@ -475,7 +482,7 @@ export class Player {
   redraw() { this.api?.render(); }
 
   destroy() {
-    this.dead = true;
+    this.dead = true; this.ready = false;
     cancelAnimationFrame(this.raf);
     this.countTimer.forEach(clearTimeout);
     this.el?.pause();

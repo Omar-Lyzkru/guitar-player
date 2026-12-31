@@ -28,7 +28,7 @@ function Row({ song, play }: { song: Song; play: (s: Song) => void }) {
   const p = useProgress(), b = p.best[song.id], n = p.plays[song.id];
   const [sure, setSure] = useState(false), [edit, setEdit] = useState(false);
   return (
-    <li className="song">
+    <li className={`song${song.source === 'songbook' ? '' : ' mine'}`}>
       <button className="song-main" onClick={() => play(song)}>
         <span className="art"><Cover song={song} /></span>
         <span className="song-name"><b>{song.title}</b><span>{song.artist}</span></span>

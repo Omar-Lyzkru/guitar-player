@@ -136,12 +136,17 @@ export async function takeIn(d: Backup): Promise<Arrived> {
   let songs = 0;
   for (const s of d.songs) {
     if (typeof s?.id !== 'string' || gone(s.id, s.addedAt) || mine.some((x) => x.id === s.id)) continue;
-    // A recording is rebuilt from its bytes. Anything else in the file's place is left out.
-    await saveSong({ ...s, file: typeof s.file === 'string' ? bytes(s.file).buffer : undefined, audio: s.audio?.data ? new Blob([bytes(s.audio.data)], { type: String(s.audio.type) }) : undefined });
+    // A recording is rebuilt from its bytes. Anything else in the file's place is left out, and so is a song that can't be read.
+    const text = (x: unknown, d = '') => (typeof x === 'string' ? x : d), n = (x: unknown, d: number) => (Number.isFinite(x) ? (x as number) : d);
+    let song: Song;
+    try { song = { ...s, kind: 'song', title: text(s.title, 'Untitled'), artist: text(s.artist), style: text(s.style, 'Imported'), bpm: Math.max(20, Math.min(400, n(s.bpm, 90))), level: Math.max(1, Math.min(5, Math.round(n(s.level, 3)))), file: typeof s.file === 'string' ? bytes(s.file).buffer : undefined, audio: s.audio?.data ? new Blob([bytes(s.audio.data)], { type: String(s.audio.type) }) : undefined }; } catch { continue; }
+    if (typeof song.tex !== 'string' && !song.file) continue;
+    // Out of space: the song still works until the tab closes, and the rest still arrives.
+    await saveSong(song).catch(() => {});
     songs++;
   }
   for (const s of [...mine]) if (gone(s.id, s.addedAt)) await removeSong(s.id);
-  for (const x of d.pics) if (/^pic-\w+$/.test(x?.id) && /^image\/(webp|png|jpeg)$/.test(x.type)) { urls.delete(x.id); await run('readwrite', (s) => s.put({ id: x.id, blob: new Blob([bytes(x.data)], { type: x.type }) }), 'pics').catch(() => {}); }
+  for (const x of d.pics) if (/^pic-\w+$/.test(x?.id) && /^image\/(webp|png|jpeg)$/.test(x.type)) try { const blob = new Blob([bytes(x.data)], { type: x.type }); urls.delete(x.id); await run('readwrite', (s) => s.put({ id: x.id, blob }), 'pics'); } catch { /* one picture less */ }
   setProgress(p);
   changed();
   return { songs, minutes: Math.round((p.stats.seconds - was.stats.seconds) / 60) };
