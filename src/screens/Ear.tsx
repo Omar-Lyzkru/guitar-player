@@ -17,23 +17,24 @@ const same = (a: Ask | null, b: Ask) => !!a && a.chord === b.chord && a.note?.st
 /** Seconds the app's own sound lasts. The mic waits that long, or it would answer itself. */
 const RINGS = 1.5;
 
-export function EarTrainer({ id, pick, onFigures }: { id?: string; pick: (id: string) => void; onFigures: (ids: string[]) => void }) {
+type Props = { /** Lets you switch between sets */ pick?: (id: string) => void; /** A lesson: this many found by ear finishes it */ need?: number; onDone?: () => void; /** Turn the mic on right away */ auto?: boolean; onFigures: (ids: string[]) => void };
+export function EarTrainer({ id, pick, ...rest }: Props & { id?: string }) {
   const s = earOf(id ?? '');
   return (
     <section className="ear">
-      <h1>Ear training</h1>
-      <div className="chips">{EARS.map((x) => <button key={x.id} aria-pressed={x.id === s.id} onClick={() => pick(x.id)}>{x.name}</button>)}</div>
+      <h1>{pick ? 'Ear training' : s.name}</h1>
+      {pick && <div className="chips">{EARS.map((x) => <button key={x.id} aria-pressed={x.id === s.id} onClick={() => pick(x.id)}>{x.name}</button>)}</div>}
       <p>{s.tip}</p>
-      <Quiz key={s.id} s={s} onFigures={onFigures} />
+      <Quiz key={s.id} s={s} {...rest} />
     </section>
   );
 }
 
-function Quiz({ s, onFigures }: { s: EarSet; onFigures: (ids: string[]) => void }) {
-  const m = useMic(), p = useProgress();
+function Quiz({ s, need, onDone, auto, onFigures }: Omit<Props, 'pick'> & { s: EarSet }) {
+  const m = useMic(auto), p = useProgress();
   const best = p.log.reduce((n, e) => (e.k === 'ear' && e.id === s.id ? Math.max(n, e.good / e.tries) : n), -1);
   const [ask, setAsk] = useState<Ask | null>(null), [n, setN] = useState(0), [good, setGood] = useState(0), [say, setSay] = useState(''), [open, setOpen] = useState<'' | 'right' | 'shown'>(''), [end, setEnd] = useState<number | null>(null), [wrong, setWrong] = useState<NeckDot | null>(null), [out, setOut] = useState<string[]>([]);
-  const live = useRef({ ask, open, tries: 0, n, good, t: 0 }); Object.assign(live.current, { ask, open, n, good });
+  const live = useRef({ ask, open, tries: 0, n, good, found: 0, t: 0 }); Object.assign(live.current, { ask, open, n, good });
   const ear = useRef<AnswerEar | null>(null), wait = useRef<ReturnType<typeof setTimeout>>(undefined);
   const what = s.chords ? 'chord' : 'note';
 
@@ -51,12 +52,16 @@ function Quiz({ s, onFigures }: { s: EarSet; onFigures: (ids: string[]) => void 
     setAsk(a); setN(count); setSay(''); setOpen(''); setWrong(null); setOut([]);
     play(a);
   };
-  const begin = () => { setGood(0); live.current.good = 0; setEnd(null); live.current.t = performance.now(); next(1, null); };
+  const begin = () => { setGood(0); live.current.good = live.current.found = 0; setEnd(null); live.current.t = performance.now(); next(1, null); };
+  const count = () => {
+    const got = bump({ seconds: Math.min(600, Math.round((performance.now() - live.current.t) / 1000)) });
+    got.quests.forEach((q) => toast(`Quest done: ${q}`, 'pick')); if (got.figures.length) onFigures(got.figures);
+  };
   const finish = (score: number) => {
     setAsk(null); setEnd(score); sfx.win(); markPractised();
     log({ k: 'ear', id: s.id, good: score, tries: ASKS });
-    const got = bump({ seconds: Math.min(600, Math.round((performance.now() - live.current.t) / 1000)) });
-    got.quests.forEach((q) => toast(`Quest done: ${q}`, 'pick')); if (got.figures.length) onFigures(got.figures);
+    count();
+    if (need && live.current.found >= need) onDone?.();
   };
   const onward = () => { clearTimeout(wait.current); const l = live.current; if (l.n >= ASKS) finish(l.good); else next(l.n + 1, l.ask); };
   /** A note number, or a chord's name. byHand: chosen on the screen, where only the letter counts. */
@@ -67,6 +72,7 @@ function Quiz({ s, onFigures }: { s: EarSet; onFigures: (ids: string[]) => void 
     if (right) {
       const first = l.tries === 0;
       if (first) { l.good++; setGood(l.good); }
+      l.found++;
       l.open = 'right'; setOpen('right'); setWrong(null); sfx.coin();
       setSay(first ? 'Yes, first try.' : `Yes. Found on try ${l.tries + 1}.`);
       wait.current = setTimeout(onward, 1700);
@@ -81,12 +87,13 @@ function Quiz({ s, onFigures }: { s: EarSet; onFigures: (ids: string[]) => void 
     }
   };
   useEffect(() => mic.onFrame((f) => { const e = ear.current; if (!e || !live.current.ask || live.current.open) return; const got = e.hears(f); if (got !== null) answer(got); }), []);
-  useEffect(() => () => clearTimeout(wait.current), []);
+  // Leaving halfway still counts the minutes.
+  useEffect(() => () => { clearTimeout(wait.current); const l = live.current; if (l.ask && (l.n > 1 || l.tries)) count(); }, []);
 
   const dots: NeckDot[] = open && ask?.note ? [{ ...ask.note, state: open === 'right' ? 'good' : 'next', label: noteName(midiOf(ask.note)) }] : wrong ? [wrong] : [];
   const choices: [string, number | string][] = s.chords ? s.chords.map((c) => [c, c]) : [...s.notes!].map((x): [string, number] => [`${noteName(midiOf(x))}`, midiOf(x)]).sort((a, b) => (a[1] as number) - (b[1] as number));
   return <>
-    {end !== null && <div className="ear-end"><p><b>{end} of {ASKS}</b> on the first try.</p><p>{end >= 9 ? 'Your ears are ahead of this one. Pick a harder set.' : end >= 6 ? 'Getting there. A few minutes a day does more than an hour once a week.' : 'Normal at the start. Hum the sound before you reach for it.'}</p></div>}
+    {end !== null && <div className="ear-end"><p><b>{end} of {ASKS}</b> on the first try.</p><p>{need && live.current.found < need ? `You found ${live.current.found} by ear. Get ${need} to finish the lesson.` : end >= 9 ? 'Your ears are ahead of this one. Time for a harder set.' : end >= 6 ? 'Getting there. A few minutes a day does more than an hour once a week.' : 'Normal at the start. Hum the sound before you reach for it.'}</p></div>}
     <div className="ear-floor">
       {ask ? <>
         <p className="ear-n">{n} of {ASKS}</p>

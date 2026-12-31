@@ -9,9 +9,13 @@ import { markPractised } from '../lib/game.ts';
 import { chordShape, shapeNotes, TUNING } from '../lib/music.ts';
 import { chapterDone, chapterOf, CHAPTERS, isAhead, isDone, nextStep, passStep, skipTo, STEPS, type Card, type Chapter, type Passed, type Step } from '../lib/path.ts';
 import { useProgress } from '../lib/store.ts';
+import { EarTrainer } from './Ear.tsx';
+import { Strum } from './Strum.tsx';
 import { ChordGym, NoteFinder, Tuner } from './Training.tsx';
 
-const ICON: Record<Step['kind'], string> = { know: 'hand', play: 'play', tune: 'metro', changes: 'loop', find: 'search', move: 'hand' };
+const ICON: Record<Step['kind'], string> = { know: 'hand', play: 'play', tune: 'metro', changes: 'loop', find: 'search', move: 'hand', strum: 'guitar', ear: 'volume' };
+/** All chapters turn sideways at the same width, so the longest one decides. */
+const LONGEST = Math.max(...CHAPTERS.map((c) => c.steps.length));
 const isGig = (s: Step) => s.kind === 'play' && !!s.gig;
 const scene = (c: Chapter) => ({ backgroundImage: `url(scenes/${c.scene}.webp)` });
 
@@ -40,7 +44,7 @@ function Stretch({ c, now, go }: { c: Chapter; now?: string; go: (to: string) =>
     read(); o.observe(el);
     return () => o.disconnect();
   }, []);
-  const n = c.steps.length, wide = w > 720, last = c === CHAPTERS.at(-1);
+  const n = c.steps.length, wide = w > 208 + (LONGEST - 1) * 128, last = c === CHAPTERS.at(-1);
   const h = wide ? 250 : n * 112 + 14;
   const pts = c.steps.map((_, i): [number, number] => (wide ? [104 + (i * (w - 208)) / (n - 1), i % 2 ? 150 : 116] : [i % 2 ? 104 : 58, 52 + i * 112]));
   const reached = c.steps.findLastIndex((s) => s.id === now || isDone(p, s.id)), all = chapterDone(p, c);
@@ -58,7 +62,7 @@ function Stretch({ c, now, go }: { c: Chapter; now?: string; go: (to: string) =>
           {reached >= 0 && <><path d={line(reached, all && !last)} className="on" pathLength="1" /><path d={line(reached, all && !last)} className="shine" pathLength="1" /></>}</svg>}
         {w > 0 && <ol>{c.steps.map((s, i) => {
           const ok = isDone(p, s.id), cur = s.id === now, best = s.kind === 'play' && ok ? p.best[s.song]?.stars : 0, state = cur ? 'now' : ok ? 'done' : p.path[s.id] ? 'skipped' : 'later';
-          return <li key={s.id} className={`stop ${state}${isGig(s) ? ' gig-stop' : ''}`} style={{ left: pts[i][0], top: pts[i][1] } as CSSProperties}>
+          return <li key={s.id} className={`stop ${state}${isGig(s) ? ' gig-stop' : ''}`} style={{ left: pts[i][0], top: pts[i][1], '--gap': `${(w - 208) / (n - 1) - 4}px` } as CSSProperties}>
             {cur && <span className="me"><Figure id={p.active} playing title={`${nameOf(p, p.active)} is here`} /></span>}
             <button onClick={() => go(`lessons/${s.id}`)} aria-current={cur ? 'step' : undefined}>
               <span className="knob">{isGig(s) ? <Amp /> : <Pick />}<Icon n={ok ? 'check' : ICON[s.kind]} size={isGig(s) ? 26 : 24} /></span>
@@ -112,10 +116,12 @@ export function Lesson({ step: s, go, onFigures }: { step: Step; go: (to: string
   if (tool) return (
     <main className="page tool">
       <button className="link back" onClick={() => setTool(false)}><Icon n="back" />{s.title}</button>
-      <p className="goal"><Icon n="star" />{s.goal}{s.kind === 'tune' && <button className="link" onClick={finish}>I tuned it another way</button>}</p>
+      <p className="goal"><Icon n="star" />{s.goal}{s.kind === 'tune' && <button className="link" onClick={finish}>I tuned it another way</button>}{s.kind === 'strum' && <button className="link" onClick={finish}>I did it without the mic</button>}</p>
       {s.kind === 'tune' && <Tuner onDone={finish} />}
       {s.kind === 'changes' && <ChordGym onFigures={onFigures} first={s.set} need={s.need} onDone={finish} />}
       {s.kind === 'move' && <Moves id={s.move} need onDone={finish} onFigures={onFigures} />}
+      {s.kind === 'strum' && <Strum id={s.pattern} need={s.bpm} onDone={finish} onFigures={onFigures} />}
+      {s.kind === 'ear' && <EarTrainer id={s.set} need={s.need} onDone={finish} onFigures={onFigures} />}
       {s.kind === 'find' && <NoteFinder onFigures={onFigures} need={s.need} onDone={finish} />}
       {won && <Done won={won} s={s} leave={leave} />}
     </main>
@@ -137,7 +143,7 @@ export function Lesson({ step: s, go, onFigures }: { step: Step; go: (to: string
               {!end ? <button className="btn big" disabled={waiting} onClick={pass}>Next</button>
                 : s.kind === 'know' ? <button className="btn big" disabled={waiting} onClick={finish}>Finish</button>
                   : s.kind === 'play' ? <><button className="btn big" onClick={() => go(`play/${s.song}/${s.id}`)}><Icon n="play" />Play it</button><button className="btn ghost" onClick={() => go(`play/${s.song}/${s.id}/slow`)}><Icon n="hand" />One note at a time</button></>
-                    : <button className="btn big" onClick={() => setTool(true)}>{{ tune: 'Open the tuner', changes: 'Start changing', find: 'Start the hunt', move: 'Try it' }[s.kind]}</button>}
+                    : <button className="btn big" onClick={() => setTool(true)}>{{ tune: 'Open the tuner', changes: 'Start changing', find: 'Start the hunt', move: 'Try it', strum: 'Start strumming', ear: 'Start listening' }[s.kind]}</button>}
               {i > 0 && <button className="link" onClick={() => { setI(i - 1); setAsked(0); setMiss(''); }}>Back</button>}
               {s.cards.length > 1 && <span className="pips" role="img" aria-label={`Page ${i + 1} of ${s.cards.length}`}>{s.cards.map((_, k) => <Icon key={k} n="pick" size={k === i ? 18 : 13} />)}</span>}
             </div>}

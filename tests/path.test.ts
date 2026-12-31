@@ -4,6 +4,8 @@ import { SCENES } from '../src/lib/look';
 import { findSong } from '../src/lib/library';
 import { chordShape } from '../src/lib/music';
 import { CHAPTERS, isAhead, nextStep, passStep, shortOf, skipTo, STEPS, stepOf } from '../src/lib/path';
+import { ASKS, EARS } from '../src/lib/ear';
+import { PATTERNS } from '../src/lib/strum';
 import { LESSON_SONGS } from '../src/lib/songs';
 import { FRESH, getProgress, setProgress, upgrade } from '../src/lib/store';
 import { load } from './load';
@@ -17,6 +19,8 @@ describe('lesson path', () => {
     for (const s of STEPS) {
       expect(s.cards.length, s.id).toBeGreaterThan(0);
       if (s.kind === 'play') expect(findSong(s.song), s.song).toBeTruthy();
+      if (s.kind === 'strum') { expect(PATTERNS.some((x) => x.id === s.pattern), s.pattern).toBe(true); expect(s.bpm % 5).toBe(0); }
+      if (s.kind === 'ear') { expect(EARS.some((x) => x.id === s.set), s.set).toBe(true); expect(s.need).toBeLessThanOrEqual(ASKS); }
       for (const c of s.cards) for (const x of c.chords ?? []) expect(chordShape(x), x).toBeTruthy();
     }
     for (const s of LESSON_SONGS) expect(STEPS.some((x) => x.kind === 'play' && x.song === s.id), s.id).toBe(true);
@@ -46,6 +50,19 @@ describe('lesson path', () => {
     for (const s of STEPS) passStep(s.id);
     expect(nextStep(getProgress())).toBeUndefined();
     expect(passStep('sun').next).toBeUndefined();
+  });
+  it('a lesson added to an old chapter doesn’t pull anyone back', () => {
+    const added = ['ear-strings', 'strum-downs', 'strum-pairs', 'ear-chords'];
+    // Someone who had got as far as Rising Sun before these existed.
+    for (const s of STEPS) { if (s.id === 'sun') break; if (!added.includes(s.id)) passStep(s.id); }
+    expect(nextStep(getProgress())!.id).toBe('sun');
+    expect(isAhead(getProgress(), 'sun')).toBe(false);
+    for (const id of added) expect(isAhead(getProgress(), id)).toBe(false);
+    expect(isAhead(getProgress(), 'do-hammer')).toBe(true);
+    for (const s of STEPS.slice(STEPS.findIndex((x) => x.id === 'sun'))) passStep(s.id);
+    // Only then does it offer what was missed.
+    for (const id of added) { expect(nextStep(getProgress())!.id).toBe(id); passStep(id); }
+    expect(nextStep(getProgress())).toBeUndefined();
   });
   it('says what is missing', () => {
     const ode = stepOf('ode')!, run = { acc: 0.9, speed: 0.7, waited: false };

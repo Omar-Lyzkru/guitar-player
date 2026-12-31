@@ -15,8 +15,8 @@ The app opens at http://localhost:5151. Leave the black window open while you pl
 
 ## What's in it
 
-- **Lessons.** A path of 34 steps in seven chapters, from naming the strings to your first full song, then hammer-ons, slides and bends. Each chapter ends with a gig. Already know some of it? Skip ahead.
-- **10-minute practice.** One button on the home screen: a warm-up, the bars you had trouble with last time, then a song you like.
+- **Lessons.** A path of 38 steps in seven chapters, from naming the strings to your first full song, then hammer-ons, slides and bends. Strumming and ear training come in along the way. Each chapter ends with a gig. Already know some of it? Skip ahead.
+- **10-minute practice.** One button on the home screen: a mix of warming up, strumming or ear training (whichever is further behind) and the bars you had trouble with last time, then a song you like.
 - **Songs.** 22 built-in songs, from first-week melodies to Romanza. Search folk tunes online and play them straight away. Look up any other song and jump to its tab.
 - **Add your own.** Guitar Pro, MusicXML and MIDI files, pasted text tab, or lyrics with chords.
 - **From sound.** Give it a recording and it works out the chords, or writes every note as tab. The AI model runs on your computer, on the graphics chip if it can.

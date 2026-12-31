@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { barList, faults, log, planToday, say, todaysPlan, weakSpots, weeks } from '../src/lib/coach';
+import { barList, faults, log, planToday, say, skillToday, todaysPlan, weakSpots, weeks } from '../src/lib/coach';
 import { DAILY_PICKS, finishDaily, finishSong, bump } from '../src/lib/game';
 import type { Group, Slip } from '../src/lib/judge';
 import { findSong } from '../src/lib/library';
 import { mergeProgress } from '../src/lib/merge';
+import { EARS } from '../src/lib/ear';
+import { PATTERNS } from '../src/lib/strum';
 import { SONGBOOK } from '../src/lib/songs';
-import { FRESH, getProgress, mark, setProgress, today, toggleFav, upgrade, type Progress } from '../src/lib/store';
+import { FRESH, getProgress, mark, setProgress, today, toggleFav, upgrade, type Entry, type Progress } from '../src/lib/store';
 
 const fresh = (device = 'pc') => ({ ...structuredClone(FRESH), device });
 beforeEach(() => setProgress(fresh()));
@@ -58,6 +60,42 @@ describe('the ten minutes', () => {
     expect(weakSpots({ log: [...log, fix(0.6, 1)] }, () => true)).toHaveLength(1);
     expect(weakSpots({ log: [...log, fix(1, 0.95)] }, () => true)).toHaveLength(0);
     expect(weakSpots({ log }, () => false)).toHaveLength(0);
+  });
+  it('brings in strumming and ear training once they’ve been taught, and still fits ten minutes', () => {
+    const sum = (x: { minutes: number }[]) => x.reduce((s, y) => s + y.minutes, 0), at = { at: '2026-06-01' };
+    const p = fresh();
+    expect(skillToday(p, false)).toBeNull();
+    p.path = { 'ear-strings': at };
+    expect(planToday(p, findSong, SONGBOOK, now)).toMatchObject([{ kind: 'warm' }, { kind: 'ear', tool: 'open' }, { kind: 'song' }]);
+    // Knowing chords ends the first-week plan.
+    const q = fresh(); q.path = { 'em-am': at };
+    expect(planToday(q, findSong, SONGBOOK, now).map((x) => x.kind)).toEqual(['warm', 'strum', 'song']);
+    // A tricky part leaves room for one of them, turn and turn about.
+    q.log = [run('canon', now - 5 * DAY, [3, 4, 0.2])];
+    const two = [now, now + DAY].map((t) => planToday(q, findSong, SONGBOOK, t));
+    expect(two.map((x) => x[0].kind).sort()).toEqual(['strum', 'warm']);
+    for (const x of [planToday(p, findSong, SONGBOOK, now), ...two]) { expect(x).toHaveLength(3); expect(sum(x)).toBe(10); }
+  });
+  it('picks the skill that’s behind, without getting stuck on it', () => {
+    const strum = (id: string, bpm: number, at: number) => ({ k: 'strum' as const, id, good: 16, tries: 16, bpm, at }), ear = (id: string, good: number, at: number) => ({ k: 'ear' as const, id, good, tries: 10, at });
+    const pick = (log: Entry[]) => skillToday({ path: {}, log }, true)!;
+    expect(pick([strum('downs', 90, now - DAY)])).toMatchObject({ kind: 'ear', tool: 'open' });
+    expect(pick([ear('open', 9, now - DAY)])).toMatchObject({ kind: 'strum', tool: 'downs' });
+    // Solid ones are left alone, and the next two take turns.
+    expect(pick([ear('open', 9, now - 2 * DAY), ear('thin', 9, now - 2 * DAY), strum('downs', 90, now - DAY), strum('one-up', 40, now - DAY)])).toMatchObject({ kind: 'strum', tool: 'pairs' });
+    // Ears far behind, but two days of them in a row is enough.
+    const far = [...PATTERNS.map((x) => strum(x.id, 100, now - 9 * DAY)), ear('open', 2, now - 2 * DAY)];
+    expect(pick(far).kind).toBe('ear');
+    expect(pick([...far, ear('open', 2, now - DAY)]).kind).toBe('strum');
+    // Everything solid: still something to do.
+    const all = [...PATTERNS.map((x, i) => strum(x.id, 100, now - i)), ...EARS.map((x, i) => ear(x.id, 10, now - i))].sort((a, b) => a.at - b.at);
+    expect(pick(all).tool).toBeTruthy();
+  });
+  it('keeps a plan that has a strumming part in it', () => {
+    setProgress({ path: { 'em-am': { at: '2026-06-01' } } });
+    const plan = todaysPlan(findSong, SONGBOOK);
+    expect(plan.parts.some((x) => x.tool)).toBe(true);
+    expect(todaysPlan(findSong, SONGBOOK)).toBe(plan);
   });
   it('stays the same all day and pays once, only if you played', () => {
     const plan = todaysPlan(findSong, SONGBOOK);

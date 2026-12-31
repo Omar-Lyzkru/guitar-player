@@ -48,7 +48,7 @@ export type Progress = {
   /** Which version of a song you're on, and whether you use the capo it suggests */
   ways: Record<string, { way: Way; capo: boolean; at: number }>;
   /** The ten-minute practice: what's in it and how many parts are finished */
-  plan: { date: string; parts: { kind: 'warm' | 'weak' | 'song'; song: string; bars?: [number, number]; minutes: number; why: string }[]; done: number } | null;
+  plan: { date: string; parts: { kind: 'warm' | 'weak' | 'song' | 'strum' | 'ear'; song: string; tool?: string; bars?: [number, number]; minutes: number; why: string }[]; done: number } | null;
   /** A name for this browser, made up once, and what the others have added */
   device: string; savedAt: number; others: Record<string, Tally>;
   /** When something was last added or taken away, so a joined computer doesn't bring it back */

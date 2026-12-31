@@ -89,7 +89,7 @@ export function App() {
             <button className="round cog" onClick={() => openShop()} aria-label="Customize" title="Customize"><Icon n="gear" /></button>
           </div>
         </header>
-        {active === 0 && (tab === 'daily' ? <Daily key={sub ?? ''} step={sub ? +sub || 0 : null} go={go} onFigures={onFigures} /> : sub === 'progress' ? <ProgressPage go={go} /> : <Home play={play} go={go} onFigures={onFigures} shop={openShop} />)}
+        {active === 0 && (tab === 'daily' ? <Daily key={`${sub ?? ''}/${third ?? ''}`} step={sub ? +sub || 0 : null} tool={third} go={go} onFigures={onFigures} /> : sub === 'progress' ? <ProgressPage go={go} /> : <Home play={play} go={go} onFigures={onFigures} shop={openShop} />)}
         {active === 1 && (step ? <Lesson key={step.id} step={step} go={go} onFigures={onFigures} /> : <Lessons go={go} />)}
         {active === 2 && <Songs play={play} add={(a) => setAdd(a ?? {})} />}
         {active === 3 && <Favorites play={play} go={go} />}

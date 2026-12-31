@@ -8,19 +8,21 @@ import { bump, markPractised } from '../lib/game.ts';
 import { mic } from '../lib/mic.ts';
 import { chordShape, shapeNotes, TUNING } from '../lib/music.ts';
 import { getProgress, useProgress } from '../lib/store.ts';
-import { CLEAN, patternOf, PATTERNS, review, ROUND, StrumJudge, tolerance, type Round } from '../lib/strum.ts';
+import { CLEAN, FLUENT, patternOf, PATTERNS, review, ROUND, StrumJudge, tolerance, type Round } from '../lib/strum.ts';
 
 const CHORDS = ['Em', 'G', 'C', 'D', 'Am', 'E', 'A'];
 const COUNT = ['1', '&', '2', '&', '3', '&', '4', '&'];
 type Going = { judge: StrumJudge; /** performance.now of the first beat */ p0: number; hear: boolean };
 
-export function Strum({ id, pick, onFigures }: { id?: string; pick: (id: string) => void; onFigures: (ids: string[]) => void }) {
-  return <StrumTrainer key={patternOf(id ?? '').id} id={patternOf(id ?? '').id} pick={pick} onFigures={onFigures} />;
+type Props = { /** Lets you switch between patterns */ pick?: (id: string) => void; /** A lesson: one clean round at this speed finishes it */ need?: number; onDone?: () => void; onFigures: (ids: string[]) => void };
+export function Strum({ id, ...rest }: Props & { id?: string }) {
+  const p = patternOf(id ?? '').id;
+  return <StrumTrainer key={p} id={p} {...rest} />;
 }
-function StrumTrainer({ id, pick, onFigures }: { id: string; pick: (id: string) => void; onFigures: (ids: string[]) => void }) {
+function StrumTrainer({ id, pick, need, onDone, onFigures }: Props & { id: string }) {
   const m = useMic(), p = patternOf(id), phones = useProgress().settings.headphones;
   const best = useProgress().log.reduce((n, e) => (e.k === 'strum' && e.id === id ? Math.max(n, e.bpm) : n), 0);
-  const [bpm, setBpm] = useState(Math.max(60, Math.min(best, 100))), [chord, setChord] = useState('Em'), [climb, setClimb] = useState(true);
+  const [bpm, setBpm] = useState(need ?? Math.max(60, Math.min(best, 100))), [chord, setChord] = useState('Em'), [climb, setClimb] = useState(true);
   const [on, setOn] = useState<'' | 'hear' | 'play'>(''), [slot, setSlot] = useState(-1), [last, setLast] = useState<{ r: Round; say: string; clean: boolean; n: number } | null>(null);
   const v = useRef({ bpm, chord, climb }); v.current = { bpm, chord, climb };
   const stop = useRef(() => {});
@@ -28,9 +30,10 @@ function StrumTrainer({ id, pick, onFigures }: { id: string; pick: (id: string) 
   const begin = async (hear: boolean) => {
     stop.current();
     if (!hear && !mic.on && !(await m.start())) return;
-    const c = audio(), sum = { good: 0, tries: 0, bpm: 0, t: performance.now() }, per = p.hand.length;
+    const c = audio(), sum = { heard: false, good: 0, tries: 0, bpm: 0, t: performance.now() }, per = p.hand.length;
     // The mic would score the app's own click, so it stays quiet unless you're on headphones.
     const loud = hear || phones;
+    const from = mic.frame.attacks;
     let going: Going, next = 0, rounds = 0;
     const launch = (tempo: number, lead: boolean) => {
       const wait = 0.15, slotLen = 30 / tempo, intro = lead ? per * slotLen : 0, a0 = c.currentTime + wait + intro, p0 = performance.now() + (wait + intro) * 1000;
@@ -41,7 +44,7 @@ function StrumTrainer({ id, pick, onFigures }: { id: string; pick: (id: string) 
     };
     launch(v.current.bpm, true);
     setLast(null); setOn(hear ? 'hear' : 'play');
-    const off = hear ? () => {} : mic.onFrame((f) => going.judge.feed(f, getProgress().settings.micLatency));
+    const off = hear ? () => {} : mic.onFrame((f) => { if (f.attacks > from) sum.heard = true; going.judge.feed(f, getProgress().settings.micLatency); });
     const timer = setInterval(() => {
       const j = going.judge, now = (performance.now() - going.p0) / 1000, at = Math.floor(now / j.slot);
       // Sound goes to the sound card a little early, so it lands on time however busy the page is.
@@ -58,7 +61,8 @@ function StrumTrainer({ id, pick, onFigures }: { id: string; pick: (id: string) 
         rounds++;
         const played = r.strokes.some((s) => s.off !== null);
         if (played) { sum.good += r.good; sum.tries += r.all; if (clean) sum.bpm = Math.max(sum.bpm, j.bpm); }
-        const faster = clean && v.current.climb && j.bpm < 160;
+        if (clean && need && j.bpm >= need) { stop.current(); setLast({ r, clean, n: performance.now(), say: review(r, p.hand, j.bpm) }); onDone?.(); return; }
+        const faster = clean && (v.current.climb || !!need) && j.bpm < 160;
         setLast({ r, clean, n: performance.now(), say: review(r, p.hand, j.bpm) + (faster ? ` Up to ${j.bpm + 5}.` : '') });
         if (faster) { setBpm(j.bpm + 5); launch(j.bpm + 5, true); }
       }
@@ -66,8 +70,9 @@ function StrumTrainer({ id, pick, onFigures }: { id: string; pick: (id: string) 
     stop.current = () => {
       stop.current = () => {};
       clearInterval(timer); off(); setOn(''); setSlot(-1);
-      if (hear || !sum.tries) return;
-      log({ k: 'strum', id, good: sum.good, tries: sum.tries, bpm: sum.bpm }); markPractised();
+      if (hear || !sum.heard) return;
+      // Stopping before the first verdict still counts the minutes.
+      if (sum.tries) { log({ k: 'strum', id, good: sum.good, tries: sum.tries, bpm: sum.bpm }); markPractised(); }
       const got = bump({ seconds: Math.round((performance.now() - sum.t) / 1000) });
       got.quests.forEach((q) => toast(`Quest done: ${q}`, 'pick')); if (got.figures.length) onFigures(got.figures);
     };
@@ -84,8 +89,8 @@ function StrumTrainer({ id, pick, onFigures }: { id: string; pick: (id: string) 
   const nextUp = PATTERNS[PATTERNS.indexOf(p) + 1];
   return (
     <section className="strum">
-      <h1>Strumming</h1>
-      <div className="chips">{PATTERNS.map((x) => <button key={x.id} aria-pressed={x.id === id} onClick={() => { stop.current(); pick(x.id); }}>{x.name}</button>)}</div>
+      <h1>{pick ? 'Strumming' : p.name}</h1>
+      {pick && <div className="chips">{PATTERNS.map((x) => <button key={x.id} aria-pressed={x.id === id} onClick={() => { stop.current(); pick(x.id); }}>{x.name}</button>)}</div>}
       <p>{p.tip}</p>
       <div className="strum-floor">
         <ol className="hand" style={{ '--n': per } as React.CSSProperties}>{[...p.hand].map((h, i) => {
@@ -103,9 +108,9 @@ function StrumTrainer({ id, pick, onFigures }: { id: string; pick: (id: string) 
         {on ? <button className="btn big" onClick={() => stop.current()}><Icon n="pause" />Stop</button> : <button className="btn big" onClick={() => void begin(false)}><Icon n="play" />Start</button>}
         {on !== 'play' && <button className="btn ghost" onClick={() => (on ? stop.current() : void begin(true))}><Icon n="volume" />{on ? 'Stop' : 'Hear it'}</button>}
         <label className="field-inline tempo">Speed <output>{bpm}</output><input type="range" min="40" max="160" step="5" value={bpm} disabled={on === 'play'} onChange={(e) => { setBpm(+e.target.value); if (on) stop.current(); }} style={{ '--v': `${((bpm - 40) / 120) * 100}%` } as React.CSSProperties} aria-label="Beats a minute" /></label>
-        <label className="switcher" htmlFor="strum-climb"><span>Speed up when it’s clean</span><input id="strum-climb" type="checkbox" role="switch" checked={climb} onChange={(e) => setClimb(e.target.checked)} /></label>
+        {!need && <label className="switcher" htmlFor="strum-climb"><span>Speed up when it’s clean</span><input id="strum-climb" type="checkbox" role="switch" checked={climb} onChange={(e) => setClimb(e.target.checked)} /></label>}
       </div>
-      {best >= 80 && nextUp && <p>Clean at {best} beats a minute. <button className="link" onClick={() => { stop.current(); pick(nextUp.id); }}>Try {nextUp.name}</button></p>}
+      {pick && best >= FLUENT && nextUp && <p>Clean at {best} beats a minute. <button className="link" onClick={() => { stop.current(); pick(nextUp.id); }}>Try {nextUp.name}</button></p>}
       <p className="small">The mic hears when you strum, not which way. Down or up is for you to watch.{phones ? '' : ' The click goes quiet after the count-in, so the mic hears only you.'}</p>
       {m.err && <p className="err" role="alert">{m.err}</p>}
     </section>

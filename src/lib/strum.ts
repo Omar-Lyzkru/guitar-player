@@ -15,6 +15,8 @@ export const patternOf = (id: string) => PATTERNS.find((p) => p.id === id) ?? PA
 export const ROUND = 4;
 /** This share on time is a clean round. */
 export const CLEAN = 0.85;
+/** Clean at this many beats a minute, a pattern is ready for songs. */
+export const FLUENT = 80;
 
 /** off: seconds from where it should be. Negative is early. null: not played. */
 export type Stroke = { slot: number; off: number | null };

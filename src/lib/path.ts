@@ -1,7 +1,9 @@
 /** The lesson path: chapters, their steps, and what counts as finishing one. */
 import { checkUnlocks } from './game.ts';
 import { MOVE_GOAL, moveOf, type MoveId } from './moves.ts';
+import { ASKS } from './ear.ts';
 import type { FretNote } from './music.ts';
+import { ROUND } from './strum.ts';
 import { getProgress, setProgress, today, type Progress } from './store.ts';
 
 type Dot = FretNote & { finger?: number; label?: string };
@@ -17,6 +19,8 @@ export type Step = {
   | { kind: 'changes'; set: number; need: number }
   | { kind: 'find'; need: number }
   | { kind: 'move'; move: MoveId }
+  | { kind: 'strum'; pattern: string; /** Beats a minute for the clean round */ bpm: number }
+  | { kind: 'ear'; set: string; /** Found by ear, in as many tries as it takes */ need: number }
 );
 export type Chapter = { id: string; name: string; about: string; host: string; scene: string; steps: Step[] };
 
@@ -27,6 +31,8 @@ export const STEP_PICKS = 10, GIG_PICKS = 40;
 const play = (id: string, title: string, song: string, speed: number, cards: Card[]): Step => ({ id, title, kind: 'play', song, speed, cards, goal: speed === 100 ? 'Play it to the end at full speed.' : `Play it to the end at ${speed}% speed.` });
 const gig = (id: string, title: string, song: string, speed: number, cards: Card[]): Step => ({ ...play(id, title, song, speed, cards), gig: true } as Step);
 const trick = (move: MoveId, title: string, say: string): Step => { const m = moveOf(move)!; return { id: `do-${move}`, title: m.name, kind: 'move', move, goal: `Get ${MOVE_GOAL} clean ones.`, cards: [{ title, say, dots: [{ string: m.string, fret: m.fret, finger: m.fingers[0] }, ...(m.to !== m.fret ? [{ string: m.string, fret: m.to, finger: m.fingers[1] }] : [])] }] }; };
+const beat = (id: string, title: string, pattern: string, bpm: number, cards: Card[]): Step => ({ id, title, kind: 'strum', pattern, bpm, cards, goal: `Strum ${ROUND} clean bars at ${bpm} beats a minute.` });
+const listen = (id: string, title: string, set: string, need: number, cards: Card[]): Step => ({ id, title, kind: 'ear', set, need, cards, goal: `Find ${need} of ${ASKS} by ear. Take as many tries as you like.` });
 const open = (...s: number[]) => s.map((string) => ({ string, fret: 0 }));
 
 export const CHAPTERS: Chapter[] = [
@@ -65,6 +71,9 @@ export const CHAPTERS: Chapter[] = [
     play('mary', 'Mary Had a Little Lamb', 'l-mary', 80, [
       { title: 'Your first tune', say: 'It only uses notes from the last two lessons. Hum it once, then play it. If your ear says a note is wrong, it’s right about that.', dots: [{ string: 1, fret: 0, label: 'E' }, { string: 1, fret: 3, label: 'G' }, { string: 2, fret: 1, label: 'C' }, { string: 2, fret: 3, label: 'D' }] },
     ]),
+    listen('ear-strings', 'Name that string', 'open', 7, [
+      { title: 'Your ear can lead', say: 'One open string plays and you find it. Hum the sound first and hold on to it while you try. If you miss, I’ll tell you whether to go higher or lower.', dots: open(6, 5, 4, 3, 2, 1) },
+    ]),
     gig('ode', 'Ode to Joy', 'ode-to-joy', 70, [
       { title: 'Beethoven wrote this one', say: 'Almost every move goes to the note next door. There is one low G near the middle, on the open G string. Watch for it.', dots: [{ string: 1, fret: 0, label: 'E' }, { string: 1, fret: 1, label: 'F' }, { string: 1, fret: 3, label: 'G' }, { string: 2, fret: 1, label: 'C' }, { string: 2, fret: 3, label: 'D' }, { string: 3, fret: 0, label: 'G' }] },
     ]),
@@ -94,6 +103,9 @@ export const CHAPTERS: Chapter[] = [
     play('em-am', 'Em and Am', 'l-em-am', 100, [
       { title: 'One strum, then move', say: 'Strum once and use the rest of the bar to change. Am leaves out the thickest string. Pick the strings one at a time to check that each one rings.', chords: ['Em', 'Am'] },
     ]),
+    beat('strum-downs', 'Strum on the beat', 'downs', 60, [
+      { title: 'Move from the elbow', say: 'Hold Em and brush down across the strings, once on every beat. Keep the wrist loose. The hand comes back up without touching, ready for the next one.', chords: ['Em'] },
+    ]),
     play('em-am-steady', 'Keep the strum going', 'd-chords-easy', 80, [
       { title: 'Four strums a bar', say: 'The middle and ring fingers move together, one string over. Your strumming hand never waits for the other one. Strum the open strings if you’re late.', chords: ['Em', 'Am'] },
     ]),
@@ -111,6 +123,9 @@ export const CHAPTERS: Chapter[] = [
     play('g-d', 'Add D', 'l-g-d', 100, [
       { title: 'A small triangle', say: 'D sits on the three thinnest strings. Strum from the D string down. Now you have the three chords behind thousands of songs.', chords: ['D', 'G', 'C'] },
     ]),
+    beat('strum-pairs', 'Add the ups', 'pairs', 60, [
+      { title: 'Down, down-up', say: 'The hand moves exactly as before. After beats 2 and 4, let it brush the thin strings on the way back up. Two or three strings are plenty.', chords: ['Em'] },
+    ]),
     play('strum', 'The strum everyone uses', 'd-chords-gcd', 70, [
       { title: 'Down, down-up, up-down-up', say: 'Keep your hand moving down and up the entire time. On beat three it goes past without touching. Say it out loud first, then play it.', chords: ['G', 'C', 'D'] },
     ]),
@@ -127,6 +142,9 @@ export const CHAPTERS: Chapter[] = [
     ]),
     play('box-one', 'The solo box', 'd-am-pent', 70, [
       { title: 'Where solos come from', say: 'Five notes, one box. Index finger on fret 5, and the others reach for 7 and 8. Learn it until your fingers walk it without you.', dots: [[6, 5, 1], [6, 8, 4], [5, 5, 1], [5, 7, 3], [4, 5, 1], [4, 7, 3], [3, 5, 1], [3, 7, 3], [2, 5, 1], [2, 8, 4], [1, 5, 1], [1, 8, 4]].map(([string, fret, finger]) => ({ string, fret, finger })) },
+    ]),
+    listen('ear-chords', 'Name that chord', 'campfire', 7, [
+      { title: 'Hear the change', say: 'G, C, D or Em plays, and you find which. Em is the sad one. For the others, hum the lowest note and look for it on the thick strings.', chords: ['G', 'C', 'D', 'Em'] },
     ]),
     play('blues', 'Twelve-bar blues', 'twelve-bar', 80, [
       { title: 'The song every jam knows', say: 'Twelve bars, three places: A, D and E. It swings, so think long-short, long-short. Learn the order by heart and you can sit in with anyone.' },
@@ -150,8 +168,8 @@ export const STEPS = CHAPTERS.flatMap((c) => c.steps);
 export const stepOf = (id: string) => STEPS.find((s) => s.id === id);
 export const chapterOf = (id: string) => CHAPTERS.find((c) => c.steps.some((s) => s.id === id))!;
 export const isDone = (p: Progress, id: string) => !!p.path[id] && !p.path[id].skipped;
-/** The first step not done or skipped. Undefined when the path is finished. */
-export const nextStep = (p: Progress) => STEPS.find((s) => !p.path[s.id]);
+/** The step after the furthest one done or skipped, so a lesson added to an earlier chapter doesn't pull anyone back. Then any still open. Undefined when the path is finished. */
+export const nextStep = (p: Progress): Step | undefined => STEPS[STEPS.findLastIndex((s) => p.path[s.id]) + 1] ?? STEPS.find((s) => !p.path[s.id]);
 export const isAhead = (p: Progress, id: string) => { const n = nextStep(p); return !!n && !p.path[id] && STEPS.findIndex((s) => s.id === id) > STEPS.indexOf(n); };
 export const chapterDone = (p: Progress, c: Chapter) => c.steps.every((s) => isDone(p, s.id));
 
